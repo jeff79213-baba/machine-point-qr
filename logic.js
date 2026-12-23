@@ -8,8 +8,8 @@
   'use strict';
 
   var DEFAULT_SETTINGS = {
-    fc: '張先生(888888)',
-    si: '許先生(8888)',
+    fc: '張智翔(244881)',
+    si: '傅思華(256891)',
   };
 
   function normalizeLines(text) {
@@ -36,9 +36,14 @@
     return result;
   }
 
+  function hasSystemKeyword(line) {
+    return /(?:^|[^A-Z])(?:PCW|JW|PV)(?![A-Z])/.test(line);
+  }
+
+  // 點位前綴不限（A1 / A2 / A3 / R1…都可以），只要格式裡有 PV / PCW / JW 就套用
   function findNonA3(text) {
     return normalizeLines(text).filter(function (line) {
-      return !/^A[123]/.test(line);
+      return !hasSystemKeyword(line);
     });
   }
 

@@ -7,7 +7,7 @@
   <title>機台點位 QR 產生器</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/daisyui@4.12.24/dist/full.min.css">
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="styles.css?v=20261223f">
+  <link rel="stylesheet" href="styles.css?v=20261223g">
 </head>
 <body>
   <header class="site-header">
@@ -39,11 +39,11 @@
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
         <div class="field">
           <label class="field-label" for="fc-input">FC</label>
-          <input id="fc-input" class="field-input" type="text" autocomplete="off" placeholder="張先生(888888)">
+          <input id="fc-input" class="field-input" type="text" autocomplete="off" placeholder="張智翔(244881)">
         </div>
         <div class="field">
           <label class="field-label" for="si-input">SI</label>
-          <input id="si-input" class="field-input" type="text" autocomplete="off" placeholder="許先生(8888)">
+          <input id="si-input" class="field-input" type="text" autocomplete="off" placeholder="傅思華(256891)">
         </div>
       </div>
     </section>
@@ -58,9 +58,9 @@
           <input id="machine-code" class="field-input mono" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="例如：ABC12345678">
         </div>
         <div class="field">
-          <label class="field-label" for="points-input">點位（一行一個，開頭需為 A1 / A2 / A3）</label>
+          <label class="field-label" for="points-input">點位（一行一個，系統以 PV / PCW / JW 判斷）</label>
           <textarea id="points-input" class="field-input mono textarea" rows="5" spellcheck="false" placeholder="A3-2-PV(S)-L55-f-15-06&#10;A3-2-PCW(S)-L55-e-20-08&#10;A3-2-JW(S)-L55-e-15-01"></textarea>
-          <p class="field-hint">含 PCW 的點位會自動展開為 PCWS 與 PCWR。A3 點位會產生 QR Code 與 Excel；A1 / A2 沒有 QR Code，只產生 Excel 標籤（無 FC / SI）。</p>
+          <p class="field-hint">前綴不限（A1、A2、A3、R1…都可），系統以 PV / PCW / JW 判斷；只有 A3 開頭會產生 QR Code，其他前綴只產生 Excel 標籤（無 QR、無 FC / SI）。含 PCW 的點位會自動展開為 PCWS 與 PCWR。</p>
         </div>
         <button id="generate-btn" class="btn-generate" type="button">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -90,13 +90,13 @@
     </section>
   </main>
 
-  <footer class="site-footer container">版本 20261223f</footer>
+  <footer class="site-footer container">版本 20261223g</footer>
 
-  <script src="vendor/qrcode.js?v=20261223f"></script>
-  <script src="vendor/jszip.min.js?v=20261223f"></script>
-  <script src="logic.js?v=20261223f"></script>
-  <script src="qr-render.js?v=20261223f"></script>
-  <script src="excel-export.js?v=20261223f"></script>
-  <script src="app.js?v=20261223f"></script>
+  <script src="vendor/qrcode.js?v=20261223g"></script>
+  <script src="vendor/jszip.min.js?v=20261223g"></script>
+  <script src="logic.js?v=20261223g"></script>
+  <script src="qr-render.js?v=20261223g"></script>
+  <script src="excel-export.js?v=20261223g"></script>
+  <script src="app.js?v=20261223g"></script>
 </body>
 </html>

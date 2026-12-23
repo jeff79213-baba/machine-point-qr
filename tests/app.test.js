@@ -60,8 +60,8 @@ describe('機台點位 QR 產生器頁面', () => {
   });
 
   it('1. 初始載入時 FC / SI 欄位為預設值', () => {
-    expect($('#fc-input').value).toBe('張先生(888888)');
-    expect($('#si-input').value).toBe('許先生(8888)');
+    expect($('#fc-input').value).toBe('張智翔(244881)');
+    expect($('#si-input').value).toBe('傅思華(256891)');
     expect($('#error-box').classList.contains('hidden')).toBe(true);
     expect($('#results').children).toHaveLength(0);
   });
@@ -95,20 +95,20 @@ describe('機台點位 QR 產生器頁面', () => {
     expect(renderStub).not.toHaveBeenCalled();
   });
 
-  it('4. 點位含非 A3 開頭：顯示警告並列出違規行，不產生任何卡片', () => {
+  it('4. 無法辨識系統的點位：顯示警告並列出違規行，不產生任何卡片', () => {
     $('#machine-code').value = 'ABC12345678';
     $('#points-input').value = [
       'A3-2-PV(S)-L55-f-15-06',
-      'B3-2-PV(S)-L55-f-15-06',
-      'C3-2-JW(S)-L55-e-15-01',
+      'XYZ-123-456',
+      'INVALID-POINT-01',
     ].join('\n');
     clickGenerate();
 
     const errorBox = $('#error-box');
     expect(errorBox.classList.contains('hidden')).toBe(false);
-    expect(errorBox.textContent).toContain('A3');
-    expect(errorBox.textContent).toContain('B3-2-PV(S)-L55-f-15-06');
-    expect(errorBox.textContent).toContain('C3-2-JW(S)-L55-e-15-01');
+    expect(errorBox.textContent).toContain('PV');
+    expect(errorBox.textContent).toContain('XYZ-123-456');
+    expect(errorBox.textContent).toContain('INVALID-POINT-01');
     expect(document.querySelectorAll('#results .qr-card')).toHaveLength(0);
     expect(renderStub).not.toHaveBeenCalled();
   });
@@ -173,16 +173,16 @@ describe('機台點位 QR 產生器頁面', () => {
     expect(renderStub).toHaveBeenCalledTimes(4);
     const renderedTexts = renderStub.mock.calls.map((call) => call[0]);
     expect(renderedTexts).toContain(
-      '機台碼 ABC12345678\n系統:PCW--\nTake-off: A3-2-PCWS(S)-L55-e-20-08\nFC:張先生(888888) SI:許先生(8888)'
+      '機台碼 ABC12345678\n系統:PCW--\nTake-off: A3-2-PCWS(S)-L55-e-20-08\nFC:張智翔(244881) SI:傅思華(256891)'
     );
     expect(renderedTexts).toContain(
-      '機台碼 ABC12345678\n系統:PCW--\nTake-off: A3-2-PCWR(S)-L55-e-20-08\nFC:張先生(888888) SI:許先生(8888)'
+      '機台碼 ABC12345678\n系統:PCW--\nTake-off: A3-2-PCWR(S)-L55-e-20-08\nFC:張智翔(244881) SI:傅思華(256891)'
     );
     expect(renderedTexts).toContain(
-      '機台碼 ABC12345678\n系統:JW--\nTake-off: A3-2-JW(S)-L55-e-15-01\nFC:張先生(888888) SI:許先生(8888)'
+      '機台碼 ABC12345678\n系統:JW--\nTake-off: A3-2-JW(S)-L55-e-15-01\nFC:張智翔(244881) SI:傅思華(256891)'
     );
     expect(renderedTexts).toContain(
-      '機台碼 ABC12345678\n系統:PV--\nTake-off: A3-2-PV(S)-L55-f-15-06\nFC:張先生(888888) SI:許先生(8888)'
+      '機台碼 ABC12345678\n系統:PV--\nTake-off: A3-2-PV(S)-L55-f-15-06\nFC:張智翔(244881) SI:傅思華(256891)'
     );
 
     // 每張卡片都有四行掃碼內容預覽，順序固定：機台碼 → 系統 → Take-off → FC/SI
@@ -194,7 +194,7 @@ describe('機台點位 QR 產生器頁面', () => {
       expect(lines[0]).toBe('機台碼 ABC12345678');
       expect(lines[1]).toMatch(/^系統:(PV|PCW|JW)--$/);
       expect(lines[2]).toBe('Take-off: ' + card.getAttribute('data-takeoff'));
-      expect(lines[3]).toBe('FC:張先生(888888) SI:許先生(8888)');
+      expect(lines[3]).toBe('FC:張智翔(244881) SI:傅思華(256891)');
 
       const img = card.querySelector('img.qr-img');
       expect(card.querySelector('.qr-preview-wrap').contains(img)).toBe(false);
@@ -206,8 +206,8 @@ describe('機台點位 QR 產生器頁面', () => {
     mountBody();
 
     expect(() => bootApp()).not.toThrow();
-    expect($('#fc-input').value).toBe('張先生(888888)');
-    expect($('#si-input').value).toBe('許先生(8888)');
+    expect($('#fc-input').value).toBe('張智翔(244881)');
+    expect($('#si-input').value).toBe('傅思華(256891)');
   });
 
   it('沒有輸入任何點位時顯示「請輸入至少一個點位」', () => {
@@ -234,7 +234,7 @@ describe('機台點位 QR 產生器頁面', () => {
       const escaped = asset.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       expect(indexHtml).toMatch(new RegExp(escaped + '\\?v='));
     });
-    expect(indexHtml).toContain('版本 20261223f');
+    expect(indexHtml).toContain('版本 20261223g');
   });
 
   it('兩行相同 PCW 點位：下載檔名自動加上 (1)', () => {
@@ -263,7 +263,7 @@ describe('機台點位 QR 產生器頁面', () => {
 
     expect(renderStub).toHaveBeenCalledTimes(1);
     expect(renderStub.mock.calls[0][0]).toBe(
-      '機台碼 ABC12345678\n系統:PV--\nTake-off: A3-2-PV(S)-L55-f-15-06\nFC:張先生(888888) SI:許先生(8888)'
+      '機台碼 ABC12345678\n系統:PV--\nTake-off: A3-2-PV(S)-L55-f-15-06\nFC:張智翔(244881) SI:傅思華(256891)'
     );
   });
 

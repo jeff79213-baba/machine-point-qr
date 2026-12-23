@@ -41,8 +41,8 @@ describe('findNonA3', () => {
     expect(L.findNonA3('A3-2-PV(S)\nabc\n  \nA3-2-JW(S)')).toEqual(['abc']);
   });
 
-  it('trim 後才判斷開頭，前面有空白但以 A3 開頭算合格', () => {
-    expect(L.findNonA3('  A3-2-PV(S)  \nB3-2-PV(S)')).toEqual(['B3-2-PV(S)']);
+  it('trim 後才判斷，前面有空白但含 PV 也算合格', () => {
+    expect(L.findNonA3('  A3-2-PV(S)  \nB3-2-XX(S)')).toEqual(['B3-2-XX(S)']);
   });
 
   it('全部合格時回傳空陣列', () => {
@@ -187,25 +187,32 @@ describe('buildItems', () => {
 describe('DEFAULT_SETTINGS', () => {
   it('等於預設 FC / SI', () => {
     expect(L.DEFAULT_SETTINGS).toEqual({
-      fc: '張先生(888888)',
-      si: '許先生(8888)',
+      fc: '張智翔(244881)',
+      si: '傅思華(256891)',
     });
   });
 });
 
-describe('findNonA3 允許 A1 / A2 / A3', () => {
-  it('A1、A2 開頭的點位不算違規', () => {
+describe('findNonA3 改為檢查系統關鍵字（PV / PCW / JW）', () => {
+  it('前綴不只 A 開頭也可以：A1 / A2 / A3 / R1 都算合格', () => {
     expect(
       L.findNonA3(
-        'A1-2-PV(S)-L40-h-12-02\nA2-2-JW(S)-L40-h-12-02\nA3-2-PV(S)-L40-h-12-02'
+        [
+          'A1-2-PV(S)-L40-h-12-02',
+          'A2-2-JW(S)-L40-h-12-02',
+          'A3-2-PV(S)-L40-h-12-02',
+          'R1-PV(N)-L20-j-08-02',
+          'R1-PCW-L20-j.5-02-01',
+          'A1-JW-L10-s-01-15',
+        ].join('\n')
       )
     ).toEqual([]);
   });
 
-  it('不是 A1 / A2 / A3 開頭才算違規', () => {
-    expect(L.findNonA3('B1-2-PV(S)\nA4-2-PV(S)')).toEqual([
-      'B1-2-PV(S)',
-      'A4-2-PV(S)',
+  it('沒有 PV / PCW / JW 的行才算違規', () => {
+    expect(L.findNonA3('XYZ-123-456\nA4-2-XX(S)')).toEqual([
+      'XYZ-123-456',
+      'A4-2-XX(S)',
     ]);
   });
 });
@@ -366,6 +373,41 @@ describe('buildExcelJobs', () => {
     expect(jobs[0].sheets.map((s) => s.templateKey)).toEqual(['pv', 'a1pv']);
     expect(jobs[0].sheets.map((s) => s.needsQr)).toEqual([true, false]);
     expect(jobs[0].sheets[1].qrText).toBeNull();
+  });
+
+  it('其他英文前綴（R1、A1…）也能判斷系統並用非 A3 範本（無 QR）', () => {
+    const jobs = L.buildExcelJobs({
+      machineCode: 'AVZHLM0100',
+      pointsText: [
+        'R1-PV(N)-L20-j-08-02',
+        'R1-PCW-L20-j.5-02-01',
+        'A1-JW-L10-s-01-15',
+      ].join('\n'),
+      fc: '張智翔(244881)',
+      si: '傅思華(256891)',
+    });
+    expect(jobs.map((j) => j.fileName)).toEqual([
+      'AVZHLM0100-PV.xlsx',
+      'AVZHLM0100-PCW.xlsx',
+      'AVZHLM0100-JW.xlsx',
+    ]);
+    expect(jobs[0].sheets[0].takeoff).toBe('R1-PV(N)-L20-j-08-02');
+    expect(jobs[0].sheets[0].templateKey).toBe('a1pv');
+    expect(jobs[0].sheets[0].needsQr).toBe(false);
+    expect(jobs[1].sheets.map((s) => s.sheetName)).toEqual(['S', 'R']);
+    expect(jobs[1].sheets.map((s) => s.takeoff)).toEqual([
+      'R1-PCWS-L20-j.5-02-01',
+      'R1-PCWR-L20-j.5-02-01',
+    ]);
+    expect(jobs[1].sheets.map((s) => s.templateKey)).toEqual([
+      'a1pcw',
+      'a1pcw',
+    ]);
+    expect(jobs[2].sheets[0].takeoff).toBe('A1-JW-L10-s-01-15');
+    expect(jobs[2].sheets[0].templateKey).toBe('a1jw');
+    jobs.forEach((job) =>
+      job.sheets.forEach((sheet) => expect(sheet.qrText).toBeNull())
+    );
   });
 
   it('機台碼含 Windows 不允許字元時檔名換成底線', () => {

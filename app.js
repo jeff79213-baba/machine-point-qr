@@ -2,7 +2,7 @@
   'use strict';
 
   var STORAGE_KEY = 'mpq-settings';
-  var FALLBACK_SETTINGS = { fc: '張先生(888888)', si: '許先生(8888)' };
+  var FALLBACK_SETTINGS = { fc: '張智翔(244881)', si: '傅思華(256891)' };
 
   var fcInput;
   var siInput;
@@ -269,7 +269,7 @@
     var pointsText = pointsInput.value;
     var nonA3 = logic.findNonA3(pointsText);
     if (nonA3.length > 0) {
-      showError('以下點位不是 A1、A2 或 A3 開頭，無法產生：', nonA3);
+      showError('以下點位格式無法辨識（需包含 PV / PCW / JW；A3 開頭才會產生 QR Code）：', nonA3);
       return;
     }
 
