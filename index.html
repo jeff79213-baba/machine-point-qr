@@ -7,7 +7,7 @@
   <title>機台點位 QR 產生器</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/daisyui@4.12.24/dist/full.min.css">
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="styles.css?v=20261223j">
+  <link rel="stylesheet" href="styles.css?v=20261223k">
 </head>
 <body>
   <header class="site-header">
@@ -89,7 +89,7 @@
         <div class="field">
           <label class="field-label" for="points-input">點位（一行一個）</label>
           <textarea id="points-input" class="field-input mono textarea" rows="5" spellcheck="false" placeholder="A3-2-PV(S)-L55-f-15-06&#10;A3-2-PCW(S)-L55-e-20-08&#10;A3-2-JW(S)-L55-e-15-01"></textarea>
-          <p class="field-hint">原版／QR 版：系統以 PV / PCW / JW 判斷（前綴不限）；置中版只接受 PCW 點位（標題 PCW-S / PCW-R）；Glycol 版只接受 GCW 點位（標題 Glycol-S / Glycol-R）。</p>
+          <p class="field-hint">原版／QR 版：依 PV / PCW / JW 分系統與 A3／A1A2 版面。置中版：全部點位用置中版（只有 PCW 拆 PCW-S／PCW-R）。Glycol 版：全部點位用 Glycol 版（PCW、GCW 拆 Glycol-S／Glycol-R；PV、JW 最上方為 Glycol）。</p>
         </div>
         <button id="generate-btn" class="btn-generate" type="button">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -119,13 +119,13 @@
     </section>
   </main>
 
-  <footer class="site-footer container">版本 20261223j</footer>
+  <footer class="site-footer container">版本 20261223k</footer>
 
-  <script src="vendor/qrcode.js?v=20261223j"></script>
-  <script src="vendor/jszip.min.js?v=20261223j"></script>
-  <script src="logic.js?v=20261223j"></script>
-  <script src="qr-render.js?v=20261223j"></script>
-  <script src="excel-export.js?v=20261223j"></script>
-  <script src="app.js?v=20261223j"></script>
+  <script src="vendor/qrcode.js?v=20261223k"></script>
+  <script src="vendor/jszip.min.js?v=20261223k"></script>
+  <script src="logic.js?v=20261223k"></script>
+  <script src="qr-render.js?v=20261223k"></script>
+  <script src="excel-export.js?v=20261223k"></script>
+  <script src="app.js?v=20261223k"></script>
 </body>
 </html>

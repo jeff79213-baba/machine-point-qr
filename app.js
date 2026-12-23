@@ -222,6 +222,7 @@
         takeoff: sheet.takeoff,
         needsQr: sheet.needsQr,
       };
+      if (sheet.title != null) entry.title = sheet.title;
       if (sheet.needsQr) {
         // Excel 的 QR 圖不放留白邊，直接填滿方框
         var dataUrl = window.MPQQR.renderDataUrl(sheet.qrText, 16, 0);

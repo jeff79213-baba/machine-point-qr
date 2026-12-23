@@ -41,15 +41,14 @@
   }
 
   function hasGcwKeyword(line) {
-    return /(?:^|[^A-Z])GCW(?![A-Z])/.test(line);
+    return /(?:^|[^A-Z])(?:GCWS|GCWR|GCW)(?![A-Z])/.test(line);
   }
 
   function hasAnyKeyword(line) {
     return hasSystemKeyword(line) || hasGcwKeyword(line);
   }
 
-  // 前綴不限，只要格式裡看得到 PV / PCW / GCW / JW 就處理；
-  // 各版面各自套用對應的系統（置中版套 PCW、Glycol 版套 GCW，其餘照原版）
+  // 前綴不限，只要格式裡看得到 PV / PCW / GCW / JW 就處理
   function findInvalidPoints(text, layout) {
     return normalizeLines(text).filter(function (line) {
       return !hasAnyKeyword(line);
@@ -145,10 +144,14 @@
 
     function getGroup(kind) {
       if (!groups[kind]) {
+        var filePrefix =
+          layout === 'glycol' && (kind === 'PV' || kind === 'JW')
+            ? 'Glycol-'
+            : '';
         groups[kind] = {
           kind: kind,
           machineCode: machineCode,
-          fileName: safeMachine + '-' + kind + '.xlsx',
+          fileName: filePrefix + safeMachine + '-' + kind + '.xlsx',
           sheets: [],
         };
         groupOrder.push(kind);
@@ -156,10 +159,10 @@
       return groups[kind];
     }
 
-    function addSheet(group, baseName, templateKey, templateSheetName, takeoff, withQr) {
+    function addSheet(group, baseName, templateKey, templateSheetName, takeoff, withQr, title) {
       var count = counters[baseName] || 0;
       counters[baseName] = count + 1;
-      group.sheets.push({
+      var sheet = {
         sheetName: baseName + (count > 0 ? '(' + count + ')' : ''),
         templateKey: templateKey,
         templateSheetName: templateSheetName,
@@ -175,37 +178,85 @@
               includeFcSi: includeFcSi,
             })
           : null,
-      });
+      };
+      if (title != null) sheet.title = title;
+      group.sheets.push(sheet);
+    }
+
+    function isPcw(line) {
+      return /PCW/.test(line);
+    }
+    function isGcw(line) {
+      return hasGcwKeyword(line);
+    }
+    function isJw(line) {
+      return line.indexOf('JW') !== -1;
     }
 
     normalizeLines(opts.pointsText).forEach(function (line) {
-      // GCW 點位一律使用 Glycol 版（Glycol-S / Glycol-R，點位文字不變）
-      if (hasGcwKeyword(line)) {
-        var glycolGroup = getGroup('GCW');
-        addSheet(glycolGroup, 'GCW-S', 'glycol', 'GCW-S', line, false);
-        addSheet(glycolGroup, 'GCW-R', 'glycol', 'GCW-R', line, false);
+      // ---- 置中版：所有系統都用置中版版面（只有 PCW 有 S / R 變異）----
+      if (layout === 'center') {
+        if (isPcw(line)) {
+          var cg = getGroup('PCW');
+          if (line.indexOf('PCWS') !== -1) {
+            addSheet(cg, 'PCW-S', 'center', 'PCW-S', line, false, 'PCW-S');
+          } else if (line.indexOf('PCWR') !== -1) {
+            addSheet(cg, 'PCW-R', 'center', 'PCW-R', line, false, 'PCW-R');
+          } else {
+            addSheet(cg, 'PCW-S', 'center', 'PCW-S', line, false, 'PCW-S');
+            addSheet(cg, 'PCW-R', 'center', 'PCW-R', line, false, 'PCW-R');
+          }
+        } else if (isGcw(line)) {
+          addSheet(getGroup('GCW'), 'GCW', 'center', 'PCW-S', line, false, 'GCW');
+        } else if (isJw(line)) {
+          addSheet(getGroup('JW'), 'JW', 'center', 'PCW-S', line, false, 'JW');
+        } else {
+          addSheet(getGroup('PV'), 'PV', 'center', 'PCW-S', line, false, 'PV');
+        }
         return;
       }
 
-      // 置中版：只把 PCW 點位改成置中版；PV / JW 照原版處理
-      if (layout === 'center' && /PCW/.test(line)) {
-        var centerGroup = getGroup('PCW');
-        if (line.indexOf('PCWS') !== -1) {
-          addSheet(centerGroup, 'PCW-S', 'center', 'PCW-S', line, false);
-        } else if (line.indexOf('PCWR') !== -1) {
-          addSheet(centerGroup, 'PCW-R', 'center', 'PCW-R', line, false);
+      // ---- Glycol 版：所有系統都用 Glycol 版面；PCW / GCW 有 S / R 變異 ----
+      if (layout === 'glycol') {
+        if (isPcw(line)) {
+          var pg = getGroup('PCW');
+          if (line.indexOf('PCWS') !== -1) {
+            addSheet(pg, 'PCW-S', 'glycol', 'GCW-S', line, false, 'Glycol-S');
+          } else if (line.indexOf('PCWR') !== -1) {
+            addSheet(pg, 'PCW-R', 'glycol', 'GCW-R', line, false, 'Glycol-R');
+          } else {
+            addSheet(pg, 'PCW-S', 'glycol', 'GCW-S', line, false, 'Glycol-S');
+            addSheet(pg, 'PCW-R', 'glycol', 'GCW-R', line, false, 'Glycol-R');
+          }
+        } else if (isGcw(line)) {
+          var gg = getGroup('GCW');
+          if (/GCWS(?![A-Z])/.test(line)) {
+            addSheet(gg, 'GCW-S', 'glycol', 'GCW-S', line, false, 'Glycol-S');
+          } else if (/GCWR(?![A-Z])/.test(line)) {
+            addSheet(gg, 'GCW-R', 'glycol', 'GCW-R', line, false, 'Glycol-R');
+          } else {
+            addSheet(gg, 'GCW-S', 'glycol', 'GCW-S', line, false, 'Glycol-S');
+            addSheet(gg, 'GCW-R', 'glycol', 'GCW-R', line, false, 'Glycol-R');
+          }
+        } else if (isJw(line)) {
+          addSheet(getGroup('JW'), 'JW', 'glycol', 'GCW-S', line, false, 'Glycol');
         } else {
-          // 置中版：點位文字保持原樣，只分成 S / R 兩張
-          addSheet(centerGroup, 'PCW-S', 'center', 'PCW-S', line, false);
-          addSheet(centerGroup, 'PCW-R', 'center', 'PCW-R', line, false);
+          addSheet(getGroup('PV'), 'PV', 'glycol', 'GCW-S', line, false, 'Glycol');
         }
+        return;
+      }
+
+      // ---- 原版 / QR 版 ----
+      if (isGcw(line)) {
+        var ag = getGroup('GCW');
+        addSheet(ag, 'GCW-S', 'glycol', 'GCW-S', line, false);
+        addSheet(ag, 'GCW-R', 'glycol', 'GCW-R', line, false);
         return;
       }
 
       var isA3 = line.indexOf('A3') === 0;
       var useA3Template = layout === 'qr' || isA3;
       var prefix = useA3Template ? '' : 'a1';
-      // 其餘系統照原版處理：A3 前綴（或 QR 版）且需要 QR 就照常嵌 QR
       var withQr = needQr && (layout === 'qr' || isA3);
 
       if (/PCW(?![SR])/.test(line)) {

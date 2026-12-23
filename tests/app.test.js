@@ -234,7 +234,7 @@ describe('機台點位 QR 產生器頁面', () => {
       const escaped = asset.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       expect(indexHtml).toMatch(new RegExp(escaped + '\\?v='));
     });
-    expect(indexHtml).toContain('版本 20261223j');
+    expect(indexHtml).toContain('版本 20261223k');
   });
 
   it('兩行相同 PCW 點位：下載檔名自動加上 (1)', () => {
@@ -478,9 +478,9 @@ describe('機台點位 QR 產生器頁面', () => {
     clickGenerate();
 
     expect($('#error-box').classList.contains('hidden')).toBe(true);
-    // PV、JW 照原版（A3 含 QR 卡片）；PCW 置中版沒有 QR 卡片 → 共 2 張
-    expect(document.querySelectorAll('#results .qr-card')).toHaveLength(2);
-    expect(renderStub).toHaveBeenCalledTimes(2);
+    // 置中版全部點位都沒有 QR
+    expect(document.querySelectorAll('#results .qr-card')).toHaveLength(0);
+    expect(renderStub).not.toHaveBeenCalled();
     expect(excelFiles()).toEqual([
       'AVZHLM0100-PV.xlsx',
       'AVZHLM0100-PCW.xlsx',
@@ -529,13 +529,13 @@ describe('機台點位 QR 產生器頁面', () => {
     clickGenerate();
 
     expect($('#error-box').classList.contains('hidden')).toBe(true);
-    // PV、JW 照原版（A3 含 QR 卡片）；GCW 無 QR → 共 2 張
-    expect(document.querySelectorAll('#results .qr-card')).toHaveLength(2);
-    expect(renderStub).toHaveBeenCalledTimes(2);
+    // Glycol 版全部點位都沒有 QR
+    expect(document.querySelectorAll('#results .qr-card')).toHaveLength(0);
+    expect(renderStub).not.toHaveBeenCalled();
     expect(excelFiles()).toEqual([
-      'AX5613-0833-PV.xlsx',
+      'Glycol-AX5613-0833-PV.xlsx',
       'AX5613-0833-GCW.xlsx',
-      'AX5613-0833-JW.xlsx',
+      'Glycol-AX5613-0833-JW.xlsx',
     ]);
 
     const clickSpy = vi
@@ -547,6 +547,7 @@ describe('機台點位 QR 產生器頁面', () => {
     const arg = excelBuildStub.mock.calls[0][0];
     expect(arg.sheets.map((s) => s.templateKey)).toEqual(['glycol', 'glycol']);
     expect(arg.sheets.map((s) => s.sheetName)).toEqual(['GCW-S', 'GCW-R']);
+    expect(arg.sheets.map((s) => s.title)).toEqual(['Glycol-S', 'Glycol-R']);
     expect(arg.sheets.map((s) => s.takeoff)).toEqual([
       'MTB-GCW-L30-10-1-06',
       'MTB-GCW-L30-10-1-06',

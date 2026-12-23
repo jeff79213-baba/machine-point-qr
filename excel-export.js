@@ -44,12 +44,16 @@
       pointCells: ['B5', 'E5'],
       codeRefs: ['$B$2', '$E$2'],
       pointRefs: ['$B$5', '$E$5'],
+      titleCells: ['B4', 'E4'],
+      titleRefs: ['$B$4', '$E$4'],
     },
     glycol: {
       codeCells: ['B3', 'E3'],
       pointCells: ['B5', 'E5'],
       codeRefs: ['$B$3', '$E$3'],
       pointRefs: ['$B$5', '$E$5'],
+      titleCells: ['B2', 'E2'],
+      titleRefs: ['$B$2', '$E$2'],
     },
   };
 
@@ -252,7 +256,7 @@
     });
   }
 
-  function patchFormulaCachedValues(sheetXml, machineCode, takeoff, spec) {
+  function patchFormulaCachedValues(sheetXml, machineCode, takeoff, title, spec) {
     return sheetXml.replace(
       /<c\b([^>]*)(?<!\/)>([\s\S]*?)<\/c>/g,
       function (whole, attrs, body) {
@@ -262,6 +266,12 @@
         var newValue = null;
         if (spec.codeRefs.indexOf(formula) !== -1) newValue = machineCode;
         else if (spec.pointRefs.indexOf(formula) !== -1) newValue = takeoff;
+        else if (
+          spec.titleRefs &&
+          spec.titleRefs.indexOf(formula) !== -1 &&
+          title != null
+        )
+          newValue = title;
         if (newValue == null) return whole;
         var cleanAttrs = attrs.replace(/\s+t="[^"]*"/g, '');
         return (
@@ -277,7 +287,7 @@
     );
   }
 
-  function patchSheetContent(sheetXml, machineCode, takeoff, spec) {
+  function patchSheetContent(sheetXml, machineCode, takeoff, spec, title) {
     var patch = spec || PATCH_SPECS.default;
     var xml = sheetXml;
     patch.codeCells.forEach(function (coord) {
@@ -286,7 +296,12 @@
     patch.pointCells.forEach(function (coord) {
       xml = replaceCellWithInlineString(xml, coord, takeoff);
     });
-    return patchFormulaCachedValues(xml, machineCode, takeoff, patch);
+    if (patch.titleCells && title != null) {
+      patch.titleCells.forEach(function (coord) {
+        xml = replaceCellWithInlineString(xml, coord, title);
+      });
+    }
+    return patchFormulaCachedValues(xml, machineCode, takeoff, title, patch);
   }
 
   // ---- 把 QR 圖嵌進每個標籤右上角的方框（無邊框、直接填滿）----
@@ -452,7 +467,13 @@
         sheet.machineCode != null ? sheet.machineCode : opts.machineCode || '';
       var takeoff = sheet.takeoff || '';
       var patchSpec = PATCH_SPECS[sheet.templateKey] || PATCH_SPECS.default;
-      sheetXml = patchSheetContent(sheetXml, machineCode, takeoff, patchSpec);
+      sheetXml = patchSheetContent(
+        sheetXml,
+        machineCode,
+        takeoff,
+        patchSpec,
+        sheet.title
+      );
       sheetXml = remapStylesInSheet(sheetXml, merged.xfMaps[sheet.templateKey]);
 
       var srcRelsPath =

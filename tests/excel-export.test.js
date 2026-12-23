@@ -39,6 +39,7 @@ async function buildJob(job) {
         takeoff: s.takeoff,
         needsQr: s.needsQr,
       };
+      if (s.title != null) entry.title = s.title;
       if (s.needsQr) entry.qrPngBase64 = TINY_PNG;
       return entry;
     }),
@@ -464,5 +465,116 @@ describe('Excel 匯出：置中版、Glycol 版、不嵌 QR', () => {
     expect(await out.text('xl/worksheets/_rels/sheet1.xml.rels')).toContain(
       '../drawings/drawing1.xml'
     );
+  });
+});
+
+describe('Excel 匯出：置中版 / Glycol 版 標題覆寫（PV、JW 單張；PCW 拆 S/R）', () => {
+  const points = [
+    'A3-1-PV(N)-L40-s-03-04',
+    'A3-1-PCW(N)-L40-t-02-06',
+    'A3-1-JW(N)-L40-s-03-02',
+  ].join('\n');
+
+  it('置中版 PV / JW：中間標題改成 PV / JW（含公式快取值），機台碼在最上、點位不變、無 QR', async () => {
+    const jobs = L.buildExcelJobs({
+      machineCode: 'AVZHLM0100',
+      pointsText: points,
+      layout: 'center',
+    });
+    expect(jobs.map((j) => j.fileName)).toEqual([
+      'AVZHLM0100-PV.xlsx',
+      'AVZHLM0100-PCW.xlsx',
+      'AVZHLM0100-JW.xlsx',
+    ]);
+
+    const pvOut = await openZip(await buildJob(jobs[0]));
+    const pvSheet = await pvOut.text('xl/worksheets/sheet1.xml');
+    const pvWb = await pvOut.text('xl/workbook.xml');
+    expect(pvWb).toContain('<sheet name="PV"');
+    expect(pvSheet).toMatch(
+      /<c r="B2"[^>]*t="inlineStr"[^>]*><is><t[^>]*>AVZHLM0100<\/t><\/is><\/c>/
+    );
+    expect(pvSheet).toMatch(
+      /<c r="B4"[^>]*t="inlineStr"[^>]*><is><t[^>]*>PV<\/t><\/is><\/c>/
+    );
+    expect(pvSheet).toMatch(
+      /<c r="B5"[^>]*t="inlineStr"[^>]*><is><t[^>]*>A3-1-PV\(N\)-L40-s-03-04<\/t><\/is><\/c>/
+    );
+    expect(pvSheet).toContain('<f>$B$4</f><v>PV</v>');
+    expect(pvSheet).toContain('<f>$E$4</f><v>PV</v>');
+    expect(pvSheet).toContain('<f>$B$2</f><v>AVZHLM0100</v>');
+
+    const jwOut = await openZip(await buildJob(jobs[2]));
+    const jwSheet = await jwOut.text('xl/worksheets/sheet1.xml');
+    expect(jwSheet).toMatch(
+      /<c r="B4"[^>]*t="inlineStr"[^>]*><is><t[^>]*>JW<\/t><\/is><\/c>/
+    );
+    expect(jwSheet).toContain('<f>$B$4</f><v>JW</v>');
+    expect(jwSheet).toContain('A3-1-JW(N)-L40-s-03-02');
+    expect(
+      [pvOut, jwOut].every(
+        (o) =>
+          !o.names.some((n) => n.includes('media') || n.includes('drawings'))
+      )
+    ).toBe(true);
+  });
+
+  it('Glycol 版 PV / JW：最上方改成 Glycol；PCW 分頁標題 Glycol-S / Glycol-R 且點位不變', async () => {
+    const jobs = L.buildExcelJobs({
+      machineCode: 'AVZHLM0100',
+      pointsText: points,
+      layout: 'glycol',
+    });
+    expect(jobs.map((j) => j.fileName)).toEqual([
+      'Glycol-AVZHLM0100-PV.xlsx',
+      'AVZHLM0100-PCW.xlsx',
+      'Glycol-AVZHLM0100-JW.xlsx',
+    ]);
+
+    const pvOut = await openZip(await buildJob(jobs[0]));
+    const pvSheet = await pvOut.text('xl/worksheets/sheet1.xml');
+    expect(await pvOut.text('xl/workbook.xml')).toContain('<sheet name="PV"');
+    expect(pvSheet).toMatch(
+      /<c r="B2"[^>]*t="inlineStr"[^>]*><is><t[^>]*>Glycol<\/t><\/is><\/c>/
+    );
+    expect(pvSheet).toMatch(
+      /<c r="E2"[^>]*t="inlineStr"[^>]*><is><t[^>]*>Glycol<\/t><\/is><\/c>/
+    );
+    expect(pvSheet).toContain('<f>$B$2</f><v>Glycol</v>');
+    expect(pvSheet).toContain('<f>$E$2</f><v>Glycol</v>');
+    expect(pvSheet).toContain('AVZHLM0100');
+    expect(pvSheet).toContain('A3-1-PV(N)-L40-s-03-04');
+
+    const jwOut = await openZip(await buildJob(jobs[2]));
+    const jwSheet = await jwOut.text('xl/worksheets/sheet1.xml');
+    expect(jwSheet).toMatch(
+      /<c r="B2"[^>]*t="inlineStr"[^>]*><is><t[^>]*>Glycol<\/t><\/is><\/c>/
+    );
+    expect(jwSheet).toContain('<f>$B$2</f><v>Glycol</v>');
+    expect(jwSheet).toContain('A3-1-JW(N)-L40-s-03-02');
+
+    const pcwOut = await openZip(await buildJob(jobs[1]));
+    const pcwWb = await pcwOut.text('xl/workbook.xml');
+    expect(pcwWb).toContain('<sheet name="PCW-S"');
+    expect(pcwWb).toContain('<sheet name="PCW-R"');
+    const s1 = await pcwOut.text('xl/worksheets/sheet1.xml');
+    const s2 = await pcwOut.text('xl/worksheets/sheet2.xml');
+    expect(s1).toMatch(
+      /<c r="B2"[^>]*t="inlineStr"[^>]*><is><t[^>]*>Glycol-S<\/t><\/is><\/c>/
+    );
+    expect(s2).toMatch(
+      /<c r="B2"[^>]*t="inlineStr"[^>]*><is><t[^>]*>Glycol-R<\/t><\/is><\/c>/
+    );
+    expect(s1).toContain('<f>$B$2</f><v>Glycol-S</v>');
+    expect(s2).toContain('<f>$B$2</f><v>Glycol-R</v>');
+    expect(s1).toContain('A3-1-PCW(N)-L40-t-02-06');
+    expect(s1).not.toContain('PCWS');
+    expect(s2).not.toContain('PCWR');
+    expect(
+      [pvOut, jwOut, pcwOut].every(
+        (o) =>
+          !o.names.some((n) => n.includes('media') || n.includes('drawings'))
+      )
+    ).toBe(true);
   });
 });
