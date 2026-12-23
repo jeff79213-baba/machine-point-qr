@@ -112,6 +112,20 @@
     imgWrap.appendChild(img);
     card.appendChild(imgWrap);
 
+    var previewWrap = document.createElement('div');
+    previewWrap.className = 'qr-preview-wrap';
+
+    var previewLabel = document.createElement('p');
+    previewLabel.className = 'qr-preview-label';
+    previewLabel.textContent = '掃碼內容預覽';
+    previewWrap.appendChild(previewLabel);
+
+    var previewText = document.createElement('pre');
+    previewText.className = 'qr-preview';
+    previewText.textContent = item.qrText;
+    previewWrap.appendChild(previewText);
+    card.appendChild(previewWrap);
+
     var download = document.createElement('a');
     download.className = 'qr-download';
     download.href = dataUrl;

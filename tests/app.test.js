@@ -173,6 +173,21 @@ describe('機台點位 QR 產生器頁面', () => {
     expect(renderedTexts).toContain(
       '機台碼 ABC12345678\n系統:PV--\nTake-off: A3-2-PV(S)-L55-f-15-06\nFC:張先生(888888) SI:許先生(8888)'
     );
+
+    // 每張卡片都有四行掃碼內容預覽，順序固定：機台碼 → 系統 → Take-off → FC/SI
+    cards.forEach((card) => {
+      const preview = card.querySelector('.qr-preview');
+      expect(preview).not.toBeNull();
+      const lines = preview.textContent.split('\n');
+      expect(lines).toHaveLength(4);
+      expect(lines[0]).toBe('機台碼 ABC12345678');
+      expect(lines[1]).toMatch(/^系統:(PV|PCW|JW)--$/);
+      expect(lines[2]).toBe('Take-off: ' + card.getAttribute('data-takeoff'));
+      expect(lines[3]).toBe('FC:張先生(888888) SI:許先生(8888)');
+
+      const img = card.querySelector('img.qr-img');
+      expect(card.querySelector('.qr-preview-wrap').contains(img)).toBe(false);
+    });
   });
 
   it('6. localStorage 存了壞掉的 JSON：載入不當機，FC / SI 回到預設值', () => {

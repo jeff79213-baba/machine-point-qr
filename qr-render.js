@@ -3,6 +3,16 @@
 
   var QUIET_ZONE_MODULES = 4;
 
+  // qrcode-generator 預設的 stringToBytes 只取 charCode 低 8 位元，中文會變亂碼；
+  // 改成 UTF-8 位元組，掃描器才能解出正確的中文。
+  if (
+    root.qrcode &&
+    root.qrcode.stringToBytesFuncs &&
+    root.qrcode.stringToBytesFuncs['UTF-8']
+  ) {
+    root.qrcode.stringToBytes = root.qrcode.stringToBytesFuncs['UTF-8'];
+  }
+
   function renderDataUrl(text, cellSize) {
     var cell = cellSize == null ? 8 : Number(cellSize);
     if (!isFinite(cell) || cell <= 0) cell = 8;
