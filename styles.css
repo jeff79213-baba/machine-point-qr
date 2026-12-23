@@ -413,6 +413,13 @@ body {
   outline-offset: 2px;
 }
 
+.site-footer {
+  padding-bottom: 28px;
+  font-size: 12px;
+  color: var(--text-faint);
+  text-align: center;
+}
+
 @media (min-width: 640px) {
   .site-title {
     font-size: 21px;

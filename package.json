@@ -10,6 +10,7 @@
     "@testing-library/dom": "^10.4.2",
     "jsdom": "^31.3.0",
     "jsqr": "^1.4.0",
+    "pngjs": "^7.0.0",
     "vitest": "^5.1.2"
   }
 }

@@ -210,6 +210,16 @@ describe('機台點位 QR 產生器頁面', () => {
     expect(document.querySelectorAll('#results .qr-card')).toHaveLength(0);
   });
 
+  it('index.html 的 CSS/JS 都帶版本參數，避免手機快取舊程式', () => {
+    ['styles.css', 'vendor/qrcode.js', 'logic.js', 'qr-render.js', 'app.js'].forEach(
+      (asset) => {
+        const escaped = asset.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        expect(indexHtml).toMatch(new RegExp(escaped + '\\?v='));
+      }
+    );
+    expect(indexHtml).toContain('版本 20261223b');
+  });
+
   it('FC / SI 留空時產生 QR 會退回預設值', () => {
     setInput('#fc-input', '');
     setInput('#si-input', '   ');
