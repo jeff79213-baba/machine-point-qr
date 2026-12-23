@@ -8,6 +8,7 @@ const appSource = fs.readFileSync(path.join(rootDir, 'app.js'), 'utf8');
 const logic = require('../logic.js');
 
 const STUB_DATA_URL = 'data:image/png;base64,STUB';
+let excelBuildStub;
 
 function extractBodyHtml(html) {
   const match = html.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
@@ -25,6 +26,9 @@ function bootApp() {
   window.MPQLogic = logic;
   const renderStub = vi.fn(() => STUB_DATA_URL);
   window.MPQQR = { renderDataUrl: renderStub };
+  excelBuildStub = vi.fn(() => Promise.resolve(new Uint8Array([80, 75, 3, 4])));
+  window.MPQExcel = { buildFile: excelBuildStub };
+  window.JSZip = { name: 'JSZipStub' };
   const run = new Function('window', 'document', appSource);
   run(window, document);
   return renderStub;
@@ -49,6 +53,8 @@ describe('機台點位 QR 產生器頁面', () => {
 
   beforeEach(() => {
     window.localStorage.clear();
+    window.URL.createObjectURL = vi.fn(() => 'blob:stub');
+    window.URL.revokeObjectURL = vi.fn();
     mountBody();
     renderStub = bootApp();
   });
@@ -216,13 +222,19 @@ describe('機台點位 QR 產生器頁面', () => {
   });
 
   it('index.html 的 CSS/JS 都帶版本參數，避免手機快取舊程式', () => {
-    ['styles.css', 'vendor/qrcode.js', 'logic.js', 'qr-render.js', 'app.js'].forEach(
-      (asset) => {
-        const escaped = asset.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        expect(indexHtml).toMatch(new RegExp(escaped + '\\?v='));
-      }
-    );
-    expect(indexHtml).toContain('版本 20261223c');
+    [
+      'styles.css',
+      'vendor/qrcode.js',
+      'vendor/jszip.min.js',
+      'logic.js',
+      'qr-render.js',
+      'excel-export.js',
+      'app.js',
+    ].forEach((asset) => {
+      const escaped = asset.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      expect(indexHtml).toMatch(new RegExp(escaped + '\\?v='));
+    });
+    expect(indexHtml).toContain('版本 20261223d');
   });
 
   it('兩行相同 PCW 點位：下載檔名自動加上 (1)', () => {
@@ -253,5 +265,107 @@ describe('機台點位 QR 產生器頁面', () => {
     expect(renderStub.mock.calls[0][0]).toBe(
       '機台碼 ABC12345678\n系統:PV--\nTake-off: A3-2-PV(S)-L55-f-15-06\nFC:張先生(888888) SI:許先生(8888)'
     );
+  });
+
+  function excelFiles() {
+    return Array.from(document.querySelectorAll('#excel-list .excel-item')).map(
+      (row) => row.getAttribute('data-file')
+    );
+  }
+
+  it('A3 輸入產生 Excel 清單：PV / PCW（裸 PCW 合併一檔）/ JW', () => {
+    $('#machine-code').value = 'AVZHLM0100';
+    $('#points-input').value = [
+      'A3-2-PV(S)-L20-f-14-04',
+      'A3-2-PCW(S)-L55-e-20-08',
+      'A3-2-JW(S)-L55-e-15-01',
+    ].join('\n');
+    clickGenerate();
+
+    expect($('#excel-panel').classList.contains('hidden')).toBe(false);
+    expect(excelFiles()).toEqual([
+      'AVZHLM0100-PV.xlsx',
+      'AVZHLM0100-PCW.xlsx',
+      'AVZHLM0100-JW.xlsx',
+    ]);
+    expect(document.querySelectorAll('#excel-list .btn-excel')).toHaveLength(3);
+  });
+
+  it('PCWS / PCWR 分開輸入各自一檔；A1 / A2 不產生 QR 卡片、只產生 Excel', () => {
+    $('#machine-code').value = 'AVZHLM0100';
+    $('#points-input').value = [
+      'A1-2-PV(S)-L40-h-12-02',
+      'A2-2-PCW(S)-L55-e-20-08',
+    ].join('\n');
+    clickGenerate();
+
+    expect($('#error-box').classList.contains('hidden')).toBe(true);
+    expect(document.querySelectorAll('#results .qr-card')).toHaveLength(0);
+    expect(renderStub).not.toHaveBeenCalled();
+    expect(excelFiles()).toEqual([
+      'AVZHLM0100-PV.xlsx',
+      'AVZHLM0100-PCW.xlsx',
+    ]);
+
+    $('#points-input').value = [
+      'A3-2-PCWS(S)-L55-e-21-01',
+      'A3-2-PCWR(S)-L55-e-21-02',
+    ].join('\n');
+    clickGenerate();
+
+    expect(document.querySelectorAll('#results .qr-card')).toHaveLength(2);
+    expect(excelFiles()).toEqual([
+      'AVZHLM0100-PCW-S.xlsx',
+      'AVZHLM0100-PCW-R.xlsx',
+    ]);
+  });
+
+  it('按「下載 Excel」：A3 用對應範本並把每張表的 QR 圖一起送出，完成後觸發下載', async () => {
+    const clickSpy = vi
+      .spyOn(window.HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => {});
+    $('#machine-code').value = 'AVZHLM0100';
+    $('#points-input').value = 'A3-2-PCW(S)-L55-e-20-08';
+    clickGenerate();
+    renderStub.mockClear();
+
+    const button = document.querySelector('#excel-list .btn-excel');
+    button.click();
+
+    await vi.waitFor(() => expect(excelBuildStub).toHaveBeenCalledTimes(1));
+    const arg = excelBuildStub.mock.calls[0][0];
+    expect(arg.templateKey).toBe('pcw');
+    expect(arg.JSZipImpl).toBe(window.JSZip);
+    expect(arg.sheets.map((s) => s.sheetName)).toEqual(['PCWS', 'PCWR']);
+    expect(arg.sheets[0].machineCode).toBe('AVZHLM0100');
+    expect(arg.sheets[0].takeoff).toBe('A3-2-PCWS(S)-L55-e-20-08');
+    expect(arg.sheets[1].takeoff).toBe('A3-2-PCWR(S)-L55-e-20-08');
+    expect(arg.sheets[0].qrPngBase64).toBe('STUB');
+    expect(arg.sheets[1].qrPngBase64).toBe('STUB');
+    expect(renderStub).toHaveBeenCalledTimes(2);
+
+    await vi.waitFor(() => expect(button.disabled).toBe(false));
+    expect(window.URL.createObjectURL).toHaveBeenCalledTimes(1);
+    expect(clickSpy).toHaveBeenCalled();
+    clickSpy.mockRestore();
+  });
+
+  it('A1 點位下載 Excel：使用 A1A2 範本、不產生 QR 圖、不呼叫 QR 繪製', async () => {
+    const clickSpy = vi
+      .spyOn(window.HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => {});
+    $('#machine-code').value = 'AVZHLM0100';
+    $('#points-input').value = 'A1-2-PV(S)-L40-h-12-02';
+    clickGenerate();
+
+    document.querySelector('#excel-list .btn-excel').click();
+    await vi.waitFor(() => expect(excelBuildStub).toHaveBeenCalledTimes(1));
+    const arg = excelBuildStub.mock.calls[0][0];
+    expect(arg.templateKey).toBe('a1pv');
+    expect(arg.sheets).toHaveLength(1);
+    expect(arg.sheets[0].sheetName).toBe('PV');
+    expect(arg.sheets[0].qrPngBase64).toBeUndefined();
+    expect(renderStub).not.toHaveBeenCalled();
+    clickSpy.mockRestore();
   });
 });

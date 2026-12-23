@@ -7,7 +7,7 @@
   <title>機台點位 QR 產生器</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/daisyui@4.12.24/dist/full.min.css">
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="styles.css?v=20261223c">
+  <link rel="stylesheet" href="styles.css?v=20261223d">
 </head>
 <body>
   <header class="site-header">
@@ -58,9 +58,9 @@
           <input id="machine-code" class="field-input mono" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="例如：ABC12345678">
         </div>
         <div class="field">
-          <label class="field-label" for="points-input">點位（一行一個，僅限 A3 開頭）</label>
+          <label class="field-label" for="points-input">點位（一行一個，開頭需為 A1 / A2 / A3）</label>
           <textarea id="points-input" class="field-input mono textarea" rows="5" spellcheck="false" placeholder="A3-2-PV(S)-L55-f-15-06&#10;A3-2-PCW(S)-L55-e-20-08&#10;A3-2-JW(S)-L55-e-15-01"></textarea>
-          <p class="field-hint">含 PCW 的點位會自動展開為 PCWS 與 PCWR 兩張 QR Code。</p>
+          <p class="field-hint">含 PCW 的點位會自動展開為 PCWS 與 PCWR。A3 點位會產生 QR Code 與 Excel；A1 / A2 沒有 QR Code，只產生 Excel 標籤（無 FC / SI）。</p>
         </div>
         <button id="generate-btn" class="btn-generate" type="button">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -80,13 +80,23 @@
     <div id="error-box" class="error-box hidden" role="alert"></div>
 
     <section id="results" class="qr-grid" aria-live="polite" aria-label="QR Code 結果"></section>
+
+    <section id="excel-panel" class="panel hidden" aria-labelledby="excel-heading">
+      <div class="panel-head">
+        <h2 id="excel-heading" class="panel-title">Excel 標籤檔</h2>
+        <span class="panel-note">每個點位一份，每份 20 格</span>
+      </div>
+      <div id="excel-list" class="excel-list"></div>
+    </section>
   </main>
 
-  <footer class="site-footer container">版本 20261223c</footer>
+  <footer class="site-footer container">版本 20261223d</footer>
 
-  <script src="vendor/qrcode.js?v=20261223c"></script>
-  <script src="logic.js?v=20261223c"></script>
-  <script src="qr-render.js?v=20261223c"></script>
-  <script src="app.js?v=20261223c"></script>
+  <script src="vendor/qrcode.js?v=20261223d"></script>
+  <script src="vendor/jszip.min.js?v=20261223d"></script>
+  <script src="logic.js?v=20261223d"></script>
+  <script src="qr-render.js?v=20261223d"></script>
+  <script src="excel-export.js?v=20261223d"></script>
+  <script src="app.js?v=20261223d"></script>
 </body>
 </html>

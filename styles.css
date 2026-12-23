@@ -413,6 +413,75 @@ body {
   outline-offset: 2px;
 }
 
+.excel-panel {
+  display: block;
+}
+
+.excel-section {
+  display: block;
+}
+
+.excel-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.excel-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #f8fafc;
+}
+
+.excel-name {
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono",
+    monospace;
+  font-size: 13px;
+  font-weight: 600;
+  color: #334155;
+  word-break: break-all;
+  overflow-wrap: anywhere;
+}
+
+.btn-excel {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 8px 16px;
+  border: 1px solid var(--accent);
+  border-radius: 9px;
+  background: var(--accent);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 0.15s ease;
+}
+
+.btn-excel:hover {
+  background: var(--accent-hover);
+}
+
+.btn-excel:focus-visible {
+  outline: 3px solid rgba(15, 118, 110, 0.35);
+  outline-offset: 2px;
+}
+
+.btn-excel:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
 .site-footer {
   padding-bottom: 28px;
   font-size: 12px;

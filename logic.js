@@ -38,7 +38,7 @@
 
   function findNonA3(text) {
     return normalizeLines(text).filter(function (line) {
-      return line.indexOf('A3') !== 0;
+      return !/^A[123]/.test(line);
     });
   }
 
@@ -102,6 +102,79 @@
     });
   }
 
+  function buildExcelJobs(options) {
+    var opts = options || {};
+    var machineCode = opts.machineCode == null ? '' : String(opts.machineCode);
+    var fc = opts.fc == null ? '' : String(opts.fc);
+    var si = opts.si == null ? '' : String(opts.si);
+    var safeMachine = sanitizeFilename(machineCode);
+    var counts = {};
+
+    function makeSheet(sheetName, takeoff, withQr) {
+      return {
+        sheetName: sheetName,
+        takeoff: takeoff,
+        system: detectSystem(takeoff),
+        qrText: withQr
+          ? buildQrText({ machineCode: machineCode, takeoff: takeoff, fc: fc, si: si })
+          : null,
+      };
+    }
+
+    var jobs = [];
+    normalizeLines(opts.pointsText).forEach(function (line) {
+      var isA3 = line.indexOf('A3') === 0;
+      var templatePrefix = isA3 ? '' : 'a1';
+      var kind;
+      var templateKey;
+      var baseName;
+      var sheets;
+
+      if (/PCW(?![SR])/.test(line)) {
+        kind = 'PCW';
+        templateKey = templatePrefix + 'pcw';
+        baseName = safeMachine + '-PCW';
+        sheets = [
+          makeSheet('PCWS', line.replace(/PCW(?![SR])/g, 'PCWS'), isA3),
+          makeSheet('PCWR', line.replace(/PCW(?![SR])/g, 'PCWR'), isA3),
+        ];
+      } else if (line.indexOf('PCWS') !== -1) {
+        kind = 'PCW-S';
+        templateKey = templatePrefix + 'pcw';
+        baseName = safeMachine + '-PCW-S';
+        sheets = [makeSheet('PCWS', line, isA3)];
+      } else if (line.indexOf('PCWR') !== -1) {
+        kind = 'PCW-R';
+        templateKey = templatePrefix + 'pcw';
+        baseName = safeMachine + '-PCW-R';
+        sheets = [makeSheet('PCWR', line, isA3)];
+      } else if (line.indexOf('JW') !== -1) {
+        kind = 'JW';
+        templateKey = templatePrefix + 'jw';
+        baseName = safeMachine + '-JW';
+        sheets = [makeSheet('JW', line, isA3)];
+      } else {
+        kind = 'PV';
+        templateKey = templatePrefix + 'pv';
+        baseName = safeMachine + '-PV';
+        sheets = [makeSheet('PV', line, isA3)];
+      }
+
+      var count = counts[baseName] || 0;
+      counts[baseName] = count + 1;
+
+      jobs.push({
+        kind: kind,
+        templateKey: templateKey,
+        needsQr: isA3,
+        machineCode: machineCode,
+        fileName: baseName + (count > 0 ? '(' + count + ')' : '') + '.xlsx',
+        sheets: sheets,
+      });
+    });
+    return jobs;
+  }
+
   return {
     expandPoints: expandPoints,
     findNonA3: findNonA3,
@@ -109,6 +182,7 @@
     buildQrText: buildQrText,
     sanitizeFilename: sanitizeFilename,
     buildItems: buildItems,
+    buildExcelJobs: buildExcelJobs,
     DEFAULT_SETTINGS: DEFAULT_SETTINGS,
   };
 });

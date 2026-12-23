@@ -192,3 +192,122 @@ describe('DEFAULT_SETTINGS', () => {
     });
   });
 });
+
+describe('findNonA3 允許 A1 / A2 / A3', () => {
+  it('A1、A2 開頭的點位不算違規', () => {
+    expect(
+      L.findNonA3(
+        'A1-2-PV(S)-L40-h-12-02\nA2-2-JW(S)-L40-h-12-02\nA3-2-PV(S)-L40-h-12-02'
+      )
+    ).toEqual([]);
+  });
+
+  it('不是 A1 / A2 / A3 開頭才算違規', () => {
+    expect(L.findNonA3('B1-2-PV(S)\nA4-2-PV(S)')).toEqual([
+      'B1-2-PV(S)',
+      'A4-2-PV(S)',
+    ]);
+  });
+});
+
+describe('buildExcelJobs', () => {
+  const fc = '張先生(888888)';
+  const si = '許先生(8888)';
+
+  it('A3 點位：PV / PCW（裸 PCW 合併一檔兩工作表）/ JW，檔名與 QR 內容正確', () => {
+    const jobs = L.buildExcelJobs({
+      machineCode: 'AVZHLM0100',
+      pointsText: [
+        'A3-2-PV(S)-L20-f-14-04',
+        'A3-2-PCW(S)-L55-e-20-08',
+        'A3-2-JW(S)-L55-e-15-01',
+      ].join('\n'),
+      fc,
+      si,
+    });
+
+    expect(jobs.map((j) => j.fileName)).toEqual([
+      'AVZHLM0100-PV.xlsx',
+      'AVZHLM0100-PCW.xlsx',
+      'AVZHLM0100-JW.xlsx',
+    ]);
+    expect(jobs.map((j) => j.templateKey)).toEqual(['pv', 'pcw', 'jw']);
+    expect(jobs.every((j) => j.needsQr === true)).toBe(true);
+
+    const pcw = jobs[1];
+    expect(pcw.sheets.map((s) => s.sheetName)).toEqual(['PCWS', 'PCWR']);
+    expect(pcw.sheets.map((s) => s.takeoff)).toEqual([
+      'A3-2-PCWS(S)-L55-e-20-08',
+      'A3-2-PCWR(S)-L55-e-20-08',
+    ]);
+    expect(pcw.sheets[0].qrText).toBe(
+      '機台碼 AVZHLM0100\n系統:PCW--\nTake-off: A3-2-PCWS(S)-L55-e-20-08\nFC:張先生(888888) SI:許先生(8888)'
+    );
+    expect(pcw.sheets[1].qrText).toBe(
+      '機台碼 AVZHLM0100\n系統:PCW--\nTake-off: A3-2-PCWR(S)-L55-e-20-08\nFC:張先生(888888) SI:許先生(8888)'
+    );
+  });
+
+  it('分開輸入 PCWS / PCWR 時各自一檔（PCW-S / PCW-R）', () => {
+    const jobs = L.buildExcelJobs({
+      machineCode: 'AVZHLM0100',
+      pointsText: ['A3-2-PCWS(S)-L55-e-21-01', 'A3-2-PCWR(S)-L55-e-21-02'].join(
+        '\n'
+      ),
+      fc,
+      si,
+    });
+    expect(jobs.map((j) => j.fileName)).toEqual([
+      'AVZHLM0100-PCW-S.xlsx',
+      'AVZHLM0100-PCW-R.xlsx',
+    ]);
+    expect(jobs[0].templateKey).toBe('pcw');
+    expect(jobs[0].sheets.map((s) => s.sheetName)).toEqual(['PCWS']);
+    expect(jobs[1].sheets.map((s) => s.sheetName)).toEqual(['PCWR']);
+  });
+
+  it('同系統多點位時檔名加編號 (1)、(2)', () => {
+    const jobs = L.buildExcelJobs({
+      machineCode: 'AVZHLM0100',
+      pointsText: [
+        'A3-2-PV(S)-L20-f-14-04',
+        'A3-2-PV(S)-L20-f-14-05',
+        'A3-2-PV(S)-L20-f-14-06',
+      ].join('\n'),
+      fc,
+      si,
+    });
+    expect(jobs.map((j) => j.fileName)).toEqual([
+      'AVZHLM0100-PV.xlsx',
+      'AVZHLM0100-PV(1).xlsx',
+      'AVZHLM0100-PV(2).xlsx',
+    ]);
+  });
+
+  it('A1 / A2 點位：用 A1A2 範本、不需要 QR、沒有 FC / SI 文字', () => {
+    const jobs = L.buildExcelJobs({
+      machineCode: 'AVZHLM0100',
+      pointsText: [
+        'A1-2-PV(S)-L40-h-12-02',
+        'A2-2-PCW(S)-L55-e-20-08',
+        'A2-2-JW(S)-L40-h-12-02',
+      ].join('\n'),
+      fc,
+      si,
+    });
+    expect(jobs.map((j) => j.fileName)).toEqual([
+      'AVZHLM0100-PV.xlsx',
+      'AVZHLM0100-PCW.xlsx',
+      'AVZHLM0100-JW.xlsx',
+    ]);
+    expect(jobs.map((j) => j.templateKey)).toEqual(['a1pv', 'a1pcw', 'a1jw']);
+    expect(jobs.every((j) => j.needsQr === false)).toBe(true);
+    jobs.forEach((job) => {
+      job.sheets.forEach((sheet) => {
+        expect(sheet.qrText).toBeNull();
+      });
+    });
+    expect(jobs[0].sheets[0].takeoff).toBe('A1-2-PV(S)-L40-h-12-02');
+    expect(jobs[1].sheets.map((s) => s.sheetName)).toEqual(['PCWS', 'PCWR']);
+  });
+});

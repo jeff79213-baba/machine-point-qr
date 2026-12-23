@@ -11,6 +11,8 @@
   var generateBtn;
   var errorBox;
   var resultsEl;
+  var excelPanel;
+  var excelListEl;
 
   function getDefaults() {
     var logic = window.MPQLogic;
@@ -53,6 +55,11 @@
     errorBox.textContent = '';
   }
 
+  function clearExcelJobs() {
+    if (excelListEl) excelListEl.textContent = '';
+    if (excelPanel) excelPanel.classList.add('hidden');
+  }
+
   function showError(title, detailLines) {
     errorBox.textContent = '';
 
@@ -74,6 +81,7 @@
 
     errorBox.classList.remove('hidden');
     resultsEl.textContent = '';
+    clearExcelJobs();
   }
 
   function buildCard(item) {
@@ -145,6 +153,102 @@
     resultsEl.appendChild(fragment);
   }
 
+  function triggerDownload(blob, fileName) {
+    var url = URL.createObjectURL(blob);
+    var link = document.createElement('a');
+    link.href = url;
+    link.download = fileName;
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(function () {
+      URL.revokeObjectURL(url);
+    }, 1000);
+  }
+
+  function handleExcelDownload(job, button) {
+    if (
+      !window.MPQExcel ||
+      !window.JSZip ||
+      !window.MPQQR ||
+      typeof window.MPQQR.renderDataUrl !== 'function'
+    ) {
+      showError('Excel 元件載入失敗，請重新整理頁面');
+      return;
+    }
+
+    var originalLabel = button.textContent;
+    button.disabled = true;
+    button.textContent = '產生中…';
+
+    var sheets = job.sheets.map(function (sheet) {
+      var entry = {
+        sheetName: sheet.sheetName,
+        machineCode: job.machineCode,
+        takeoff: sheet.takeoff,
+      };
+      if (job.needsQr) {
+        var dataUrl = window.MPQQR.renderDataUrl(sheet.qrText, 16);
+        entry.qrPngBase64 = dataUrl.split(',')[1];
+      }
+      return entry;
+    });
+
+    Promise.resolve()
+      .then(function () {
+        return window.MPQExcel.buildFile({
+          JSZipImpl: window.JSZip,
+          templateKey: job.templateKey,
+          sheets: sheets,
+        });
+      })
+      .then(function (bytes) {
+        var blob = new Blob([bytes], {
+          type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        });
+        triggerDownload(blob, job.fileName);
+      })
+      .catch(function (err) {
+        showError('Excel 產生失敗：' + (err && err.message ? err.message : err));
+      })
+      .then(function () {
+        button.disabled = false;
+        button.textContent = originalLabel;
+      });
+  }
+
+  function renderExcelJobs(jobs) {
+    if (!excelPanel || !excelListEl) return;
+    excelListEl.textContent = '';
+    if (!jobs.length) {
+      excelPanel.classList.add('hidden');
+      return;
+    }
+    jobs.forEach(function (job) {
+      var row = document.createElement('div');
+      row.className = 'excel-item';
+      row.setAttribute('data-file', job.fileName);
+
+      var name = document.createElement('span');
+      name.className = 'excel-name';
+      name.textContent = job.fileName;
+      row.appendChild(name);
+
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn-excel';
+      button.textContent = '下載 Excel';
+      button.addEventListener('click', function () {
+        handleExcelDownload(job, button);
+      });
+      row.appendChild(button);
+
+      excelListEl.appendChild(row);
+    });
+    excelPanel.classList.remove('hidden');
+  }
+
   function handleGenerate() {
     var logic = window.MPQLogic;
     if (!logic) {
@@ -162,7 +266,7 @@
     var pointsText = pointsInput.value;
     var nonA3 = logic.findNonA3(pointsText);
     if (nonA3.length > 0) {
-      showError('以下點位不是 A3 開頭，無法產生 QR Code：', nonA3);
+      showError('以下點位不是 A1、A2 或 A3 開頭，無法產生：', nonA3);
       return;
     }
 
@@ -186,10 +290,20 @@
       fc: fc,
       si: si,
     });
+    var excelJobs = logic.buildExcelJobs({
+      machineCode: machineCode,
+      pointsText: pointsText,
+      fc: fc,
+      si: si,
+    });
+    var a3Items = items.filter(function (item) {
+      return item.takeoff.indexOf('A3') === 0;
+    });
 
     hideError();
     resultsEl.textContent = '';
-    renderResults(items);
+    renderResults(a3Items);
+    renderExcelJobs(excelJobs);
   }
 
   function init() {
@@ -200,8 +314,20 @@
     generateBtn = document.getElementById('generate-btn');
     errorBox = document.getElementById('error-box');
     resultsEl = document.getElementById('results');
+    excelPanel = document.getElementById('excel-panel');
+    excelListEl = document.getElementById('excel-list');
 
-    if (!fcInput || !siInput || !machineInput || !pointsInput || !generateBtn || !errorBox || !resultsEl) {
+    if (
+      !fcInput ||
+      !siInput ||
+      !machineInput ||
+      !pointsInput ||
+      !generateBtn ||
+      !errorBox ||
+      !resultsEl ||
+      !excelPanel ||
+      !excelListEl
+    ) {
       return;
     }
 
