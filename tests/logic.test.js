@@ -573,7 +573,7 @@ describe('buildExcelJobs 混合輸入（置中版 / Glycol 版）', () => {
     'A3-1-JW(N)-L40-s-03-02',
   ].join('\n');
 
-  it('置中版：PCW 走置中版（點位不變），PV / JW 照原版，全部不嵌 QR', () => {
+  it('置中版：PCW 走置中版（點位不變），PV / JW 照原版（A3 照常嵌 QR）', () => {
     const jobs = L.buildExcelJobs({
       machineCode: 'AVZHLM0100',
       pointsText: points,
@@ -586,7 +586,7 @@ describe('buildExcelJobs 混合輸入（置中版 / Glycol 版）', () => {
       'AVZHLM0100-JW.xlsx',
     ]);
     expect(jobs[0].sheets[0].templateKey).toBe('pv');
-    expect(jobs[0].sheets[0].needsQr).toBe(false);
+    expect(jobs[0].sheets[0].needsQr).toBe(true);
     expect(jobs[1].sheets.map((s) => s.sheetName)).toEqual([
       'PCW-S',
       'PCW-R',
@@ -605,10 +605,9 @@ describe('buildExcelJobs 混合輸入（置中版 / Glycol 版）', () => {
       'A3-1-PCW(N)-L40-s-03-04',
       'A3-1-PCW(N)-L40-s-03-04',
     ]);
-    expect(jobs[2].sheets[0].templateKey).toBe('jw');
-    expect(jobs.every((j) => j.sheets.every((s) => s.needsQr === false))).toBe(
-      true
-    );
+    expect(jobs[1].sheets.every((s) => s.needsQr === false)).toBe(true);
+    expect(jobs[0].sheets[0].needsQr).toBe(true);
+    expect(jobs[2].sheets[0].needsQr).toBe(true);
   });
 
   it('Glycol 版：沒有 GCW 也能處理 PV / PCW / JW 原版；有 GCW 時加一個 GCW 檔（Glycol-S/R）', () => {
@@ -629,9 +628,9 @@ describe('buildExcelJobs 混合輸入（置中版 / Glycol 版）', () => {
       'PCW-S(1)',
       'PCW-R(1)',
     ]);
-    expect(jobs.every((j) => j.sheets.every((s) => s.needsQr === false))).toBe(
-      true
-    );
+    expect(jobs[0].sheets[0].needsQr).toBe(true);
+    expect(jobs[1].sheets.every((s) => s.needsQr === true)).toBe(true);
+    expect(jobs[2].sheets[0].needsQr).toBe(true);
 
     const mixed = L.buildExcelJobs({
       machineCode: 'AX5613-0833',
@@ -650,5 +649,7 @@ describe('buildExcelJobs 混合輸入（置中版 / Glycol 版）', () => {
       'MTB-GCW-L30-10-1-06',
       'MTB-GCW-L30-10-1-06',
     ]);
+    expect(gcw.sheets.every((s) => s.needsQr === false)).toBe(true);
+    expect(mixed[0].sheets[0].needsQr).toBe(true);
   });
 });

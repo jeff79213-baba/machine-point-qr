@@ -39,8 +39,8 @@
   function selectLayout(layout) {
     selectedLayout = layout;
     if (includeFcsiInput) {
-      // QR 版預設不含 FC / SI；原版沿用含 FC / SI
-      includeFcsiInput.checked = layout === 'auto';
+      // QR 版預設不含 FC / SI；其他版面（原版／置中／Glycol）其餘系統照原版含 FC / SI
+      includeFcsiInput.checked = layout !== 'qr';
     }
     updateLayoutUI();
   }
@@ -299,9 +299,10 @@
 
     var pointsText = pointsInput.value;
     var layout = selectedLayout;
-    var hasQrLayout = Boolean(LAYOUTS_WITH_QR[layout]);
-    var needQr = hasQrLayout && needQrInput.checked;
-    var includeFcSi = needQr && includeFcsiInput.checked;
+    var visibleQrOptions = layout === 'auto' || layout === 'qr';
+    // 置中版／Glycol 版本身不嵌 QR；但同批不符的 PV / PCW / JW 照原版處理（A3 照常嵌 QR、含 FC / SI）
+    var needQr = visibleQrOptions ? needQrInput.checked : true;
+    var includeFcSi = visibleQrOptions ? needQr && includeFcsiInput.checked : true;
 
     var invalid = logic.findInvalidPoints
       ? logic.findInvalidPoints(pointsText, layout)

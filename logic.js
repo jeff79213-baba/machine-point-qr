@@ -205,10 +205,8 @@
       var isA3 = line.indexOf('A3') === 0;
       var useA3Template = layout === 'qr' || isA3;
       var prefix = useA3Template ? '' : 'a1';
-      var withQr =
-        needQr &&
-        (layout === 'auto' || layout === 'qr') &&
-        (layout === 'qr' || isA3);
+      // 其餘系統照原版處理：A3 前綴（或 QR 版）且需要 QR 就照常嵌 QR
+      var withQr = needQr && (layout === 'qr' || isA3);
 
       if (/PCW(?![SR])/.test(line)) {
         var pcwGroup = getGroup('PCW');

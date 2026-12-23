@@ -234,7 +234,7 @@ describe('機台點位 QR 產生器頁面', () => {
       const escaped = asset.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       expect(indexHtml).toMatch(new RegExp(escaped + '\\?v='));
     });
-    expect(indexHtml).toContain('版本 20261223i');
+    expect(indexHtml).toContain('版本 20261223j');
   });
 
   it('兩行相同 PCW 點位：下載檔名自動加上 (1)', () => {
@@ -478,8 +478,9 @@ describe('機台點位 QR 產生器頁面', () => {
     clickGenerate();
 
     expect($('#error-box').classList.contains('hidden')).toBe(true);
-    expect(document.querySelectorAll('#results .qr-card')).toHaveLength(0);
-    expect(renderStub).not.toHaveBeenCalled();
+    // PV、JW 照原版（A3 含 QR 卡片）；PCW 置中版沒有 QR 卡片 → 共 2 張
+    expect(document.querySelectorAll('#results .qr-card')).toHaveLength(2);
+    expect(renderStub).toHaveBeenCalledTimes(2);
     expect(excelFiles()).toEqual([
       'AVZHLM0100-PV.xlsx',
       'AVZHLM0100-PCW.xlsx',
@@ -528,8 +529,9 @@ describe('機台點位 QR 產生器頁面', () => {
     clickGenerate();
 
     expect($('#error-box').classList.contains('hidden')).toBe(true);
-    expect(document.querySelectorAll('#results .qr-card')).toHaveLength(0);
-    expect(renderStub).not.toHaveBeenCalled();
+    // PV、JW 照原版（A3 含 QR 卡片）；GCW 無 QR → 共 2 張
+    expect(document.querySelectorAll('#results .qr-card')).toHaveLength(2);
+    expect(renderStub).toHaveBeenCalledTimes(2);
     expect(excelFiles()).toEqual([
       'AX5613-0833-PV.xlsx',
       'AX5613-0833-GCW.xlsx',
