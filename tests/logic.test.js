@@ -214,12 +214,14 @@ describe('buildExcelJobs', () => {
   const fc = '張先生(888888)';
   const si = '許先生(8888)';
 
-  it('A3 點位：PV / PCW（裸 PCW 合併一檔兩工作表）/ JW，檔名與 QR 內容正確', () => {
+  it('同機台同系統一個檔：PV×2、PCW×2、JW×1 分成三個檔，不同點位是不同分頁', () => {
     const jobs = L.buildExcelJobs({
       machineCode: 'AVZHLM0100',
       pointsText: [
         'A3-2-PV(S)-L20-f-14-04',
+        'A3-2-PV(S)-L20-f-14-05',
         'A3-2-PCW(S)-L55-e-20-08',
+        'A3-2-PCW(S)-L55-e-20-09',
         'A3-2-JW(S)-L55-e-15-01',
       ].join('\n'),
       fc,
@@ -231,24 +233,53 @@ describe('buildExcelJobs', () => {
       'AVZHLM0100-PCW.xlsx',
       'AVZHLM0100-JW.xlsx',
     ]);
-    expect(jobs.map((j) => j.templateKey)).toEqual(['pv', 'pcw', 'jw']);
-    expect(jobs.every((j) => j.needsQr === true)).toBe(true);
+
+    const pv = jobs[0];
+    expect(pv.sheets.map((s) => s.sheetName)).toEqual(['PV', 'PV(1)']);
+    expect(pv.sheets.map((s) => s.takeoff)).toEqual([
+      'A3-2-PV(S)-L20-f-14-04',
+      'A3-2-PV(S)-L20-f-14-05',
+    ]);
+    expect(pv.sheets.every((s) => s.templateKey === 'pv' && s.needsQr)).toBe(
+      true
+    );
+    expect(pv.sheets[0].qrText).toBe(
+      '機台碼 AVZHLM0100\n系統:PV--\nTake-off: A3-2-PV(S)-L20-f-14-04\nFC:張先生(888888) SI:許先生(8888)'
+    );
 
     const pcw = jobs[1];
-    expect(pcw.sheets.map((s) => s.sheetName)).toEqual(['PCWS', 'PCWR']);
+    expect(pcw.sheets.map((s) => s.sheetName)).toEqual([
+      'S',
+      'R',
+      'S(1)',
+      'R(1)',
+    ]);
+    expect(pcw.sheets.map((s) => s.templateSheetName)).toEqual([
+      'PCWS',
+      'PCWR',
+      'PCWS',
+      'PCWR',
+    ]);
     expect(pcw.sheets.map((s) => s.takeoff)).toEqual([
       'A3-2-PCWS(S)-L55-e-20-08',
       'A3-2-PCWR(S)-L55-e-20-08',
+      'A3-2-PCWS(S)-L55-e-20-09',
+      'A3-2-PCWR(S)-L55-e-20-09',
     ]);
+    expect(pcw.sheets[0].templateKey).toBe('pcw');
     expect(pcw.sheets[0].qrText).toBe(
       '機台碼 AVZHLM0100\n系統:PCW--\nTake-off: A3-2-PCWS(S)-L55-e-20-08\nFC:張先生(888888) SI:許先生(8888)'
     );
     expect(pcw.sheets[1].qrText).toBe(
       '機台碼 AVZHLM0100\n系統:PCW--\nTake-off: A3-2-PCWR(S)-L55-e-20-08\nFC:張先生(888888) SI:許先生(8888)'
     );
+
+    const jw = jobs[2];
+    expect(jw.sheets.map((s) => s.sheetName)).toEqual(['JW']);
+    expect(jw.sheets[0].templateKey).toBe('jw');
   });
 
-  it('分開輸入 PCWS / PCWR 時各自一檔（PCW-S / PCW-R）', () => {
+  it('分開輸入 PCWS / PCWR 時分頁依序為 S、R；第二組為 S(1)、R(1)', () => {
     const jobs = L.buildExcelJobs({
       machineCode: 'AVZHLM0100',
       pointsText: ['A3-2-PCWS(S)-L55-e-21-01', 'A3-2-PCWR(S)-L55-e-21-02'].join(
@@ -257,34 +288,38 @@ describe('buildExcelJobs', () => {
       fc,
       si,
     });
-    expect(jobs.map((j) => j.fileName)).toEqual([
-      'AVZHLM0100-PCW-S.xlsx',
-      'AVZHLM0100-PCW-R.xlsx',
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0].fileName).toBe('AVZHLM0100-PCW.xlsx');
+    expect(jobs[0].sheets.map((s) => s.sheetName)).toEqual(['S', 'R']);
+    expect(jobs[0].sheets.map((s) => s.templateSheetName)).toEqual([
+      'PCWS',
+      'PCWR',
     ]);
-    expect(jobs[0].templateKey).toBe('pcw');
-    expect(jobs[0].sheets.map((s) => s.sheetName)).toEqual(['PCWS']);
-    expect(jobs[1].sheets.map((s) => s.sheetName)).toEqual(['PCWR']);
-  });
+    expect(jobs[0].sheets.map((s) => s.takeoff)).toEqual([
+      'A3-2-PCWS(S)-L55-e-21-01',
+      'A3-2-PCWR(S)-L55-e-21-02',
+    ]);
 
-  it('同系統多點位時檔名加編號 (1)、(2)', () => {
-    const jobs = L.buildExcelJobs({
+    const jobs2 = L.buildExcelJobs({
       machineCode: 'AVZHLM0100',
       pointsText: [
-        'A3-2-PV(S)-L20-f-14-04',
-        'A3-2-PV(S)-L20-f-14-05',
-        'A3-2-PV(S)-L20-f-14-06',
+        'A3-2-PCWS(S)-L55-e-21-01',
+        'A3-2-PCWR(S)-L55-e-21-02',
+        'A3-2-PCWS(S)-L55-e-21-03',
+        'A3-2-PCWR(S)-L55-e-21-04',
       ].join('\n'),
       fc,
       si,
     });
-    expect(jobs.map((j) => j.fileName)).toEqual([
-      'AVZHLM0100-PV.xlsx',
-      'AVZHLM0100-PV(1).xlsx',
-      'AVZHLM0100-PV(2).xlsx',
+    expect(jobs2[0].sheets.map((s) => s.sheetName)).toEqual([
+      'S',
+      'R',
+      'S(1)',
+      'R(1)',
     ]);
   });
 
-  it('A1 / A2 點位：用 A1A2 範本、不需要 QR、沒有 FC / SI 文字', () => {
+  it('A1 / A2 點位：用 A1A2 範本、不需要 QR、分頁規則相同', () => {
     const jobs = L.buildExcelJobs({
       machineCode: 'AVZHLM0100',
       pointsText: [
@@ -300,14 +335,46 @@ describe('buildExcelJobs', () => {
       'AVZHLM0100-PCW.xlsx',
       'AVZHLM0100-JW.xlsx',
     ]);
-    expect(jobs.map((j) => j.templateKey)).toEqual(['a1pv', 'a1pcw', 'a1jw']);
-    expect(jobs.every((j) => j.needsQr === false)).toBe(true);
+    expect(jobs[0].sheets[0].templateKey).toBe('a1pv');
+    expect(jobs[1].sheets.map((s) => s.templateKey)).toEqual([
+      'a1pcw',
+      'a1pcw',
+    ]);
+    expect(jobs[1].sheets.map((s) => s.sheetName)).toEqual(['S', 'R']);
+    expect(jobs[2].sheets[0].templateKey).toBe('a1jw');
     jobs.forEach((job) => {
       job.sheets.forEach((sheet) => {
+        expect(sheet.needsQr).toBe(false);
         expect(sheet.qrText).toBeNull();
       });
     });
-    expect(jobs[0].sheets[0].takeoff).toBe('A1-2-PV(S)-L40-h-12-02');
-    expect(jobs[1].sheets.map((s) => s.sheetName)).toEqual(['PCWS', 'PCWR']);
+  });
+
+  it('同機台同系統可混 A1 / A2 / A3：分頁照順序編號，A3 分頁需要 QR、A1/A2 不需要', () => {
+    const jobs = L.buildExcelJobs({
+      machineCode: 'AVZHLM0100',
+      pointsText: [
+        'A3-2-PV(S)-L20-f-14-04',
+        'A1-2-PV(S)-L40-h-12-02',
+      ].join('\n'),
+      fc,
+      si,
+    });
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0].fileName).toBe('AVZHLM0100-PV.xlsx');
+    expect(jobs[0].sheets.map((s) => s.sheetName)).toEqual(['PV', 'PV(1)']);
+    expect(jobs[0].sheets.map((s) => s.templateKey)).toEqual(['pv', 'a1pv']);
+    expect(jobs[0].sheets.map((s) => s.needsQr)).toEqual([true, false]);
+    expect(jobs[0].sheets[1].qrText).toBeNull();
+  });
+
+  it('機台碼含 Windows 不允許字元時檔名換成底線', () => {
+    const jobs = L.buildExcelJobs({
+      machineCode: 'AV/ZH:LM*0100',
+      pointsText: 'A3-2-PV(S)-L20-f-14-04',
+      fc,
+      si,
+    });
+    expect(jobs[0].fileName).toBe('AV_ZH_LM_0100-PV.xlsx');
   });
 });

@@ -234,7 +234,7 @@ describe('機台點位 QR 產生器頁面', () => {
       const escaped = asset.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       expect(indexHtml).toMatch(new RegExp(escaped + '\\?v='));
     });
-    expect(indexHtml).toContain('版本 20261223e');
+    expect(indexHtml).toContain('版本 20261223f');
   });
 
   it('兩行相同 PCW 點位：下載檔名自動加上 (1)', () => {
@@ -291,12 +291,27 @@ describe('機台點位 QR 產生器頁面', () => {
     expect(document.querySelectorAll('#excel-list .btn-excel')).toHaveLength(3);
   });
 
-  it('PCWS / PCWR 分開輸入各自一檔；A1 / A2 不產生 QR 卡片、只產生 Excel', () => {
+  it('A3 多點位：同系統同一檔（不同點位分頁）；A1 / A2 不產生 QR 卡片、只產生 Excel', () => {
     $('#machine-code').value = 'AVZHLM0100';
+    $('#points-input').value = [
+      'A3-2-PV(S)-L20-f-14-04',
+      'A3-2-PV(S)-L20-f-14-05',
+      'A3-2-PCW(S)-L55-e-20-08',
+      'A3-2-PCW(S)-L55-e-20-09',
+      'A3-2-JW(S)-L55-e-15-01',
+    ].join('\n');
+    clickGenerate();
+    expect(excelFiles()).toEqual([
+      'AVZHLM0100-PV.xlsx',
+      'AVZHLM0100-PCW.xlsx',
+      'AVZHLM0100-JW.xlsx',
+    ]);
+
     $('#points-input').value = [
       'A1-2-PV(S)-L40-h-12-02',
       'A2-2-PCW(S)-L55-e-20-08',
     ].join('\n');
+    renderStub.mockClear();
     clickGenerate();
 
     expect($('#error-box').classList.contains('hidden')).toBe(true);
@@ -306,18 +321,6 @@ describe('機台點位 QR 產生器頁面', () => {
       'AVZHLM0100-PV.xlsx',
       'AVZHLM0100-PCW.xlsx',
     ]);
-
-    $('#points-input').value = [
-      'A3-2-PCWS(S)-L55-e-21-01',
-      'A3-2-PCWR(S)-L55-e-21-02',
-    ].join('\n');
-    clickGenerate();
-
-    expect(document.querySelectorAll('#results .qr-card')).toHaveLength(2);
-    expect(excelFiles()).toEqual([
-      'AVZHLM0100-PCW-S.xlsx',
-      'AVZHLM0100-PCW-R.xlsx',
-    ]);
   });
 
   it('按「下載 Excel」：A3 用對應範本並把每張表的 QR 圖一起送出，完成後觸發下載', async () => {
@@ -325,7 +328,10 @@ describe('機台點位 QR 產生器頁面', () => {
       .spyOn(window.HTMLAnchorElement.prototype, 'click')
       .mockImplementation(() => {});
     $('#machine-code').value = 'AVZHLM0100';
-    $('#points-input').value = 'A3-2-PCW(S)-L55-e-20-08';
+    $('#points-input').value = [
+      'A3-2-PCW(S)-L55-e-20-08',
+      'A3-2-PCW(S)-L55-e-20-09',
+    ].join('\n');
     clickGenerate();
     renderStub.mockClear();
 
@@ -334,15 +340,39 @@ describe('機台點位 QR 產生器頁面', () => {
 
     await vi.waitFor(() => expect(excelBuildStub).toHaveBeenCalledTimes(1));
     const arg = excelBuildStub.mock.calls[0][0];
-    expect(arg.templateKey).toBe('pcw');
     expect(arg.JSZipImpl).toBe(window.JSZip);
-    expect(arg.sheets.map((s) => s.sheetName)).toEqual(['PCWS', 'PCWR']);
+    expect(arg.sheets.map((s) => s.sheetName)).toEqual([
+      'S',
+      'R',
+      'S(1)',
+      'R(1)',
+    ]);
+    expect(arg.sheets.map((s) => s.templateKey)).toEqual([
+      'pcw',
+      'pcw',
+      'pcw',
+      'pcw',
+    ]);
+    expect(arg.sheets.map((s) => s.templateSheetName)).toEqual([
+      'PCWS',
+      'PCWR',
+      'PCWS',
+      'PCWR',
+    ]);
+    expect(arg.sheets.map((s) => s.takeoff)).toEqual([
+      'A3-2-PCWS(S)-L55-e-20-08',
+      'A3-2-PCWR(S)-L55-e-20-08',
+      'A3-2-PCWS(S)-L55-e-20-09',
+      'A3-2-PCWR(S)-L55-e-20-09',
+    ]);
     expect(arg.sheets[0].machineCode).toBe('AVZHLM0100');
-    expect(arg.sheets[0].takeoff).toBe('A3-2-PCWS(S)-L55-e-20-08');
-    expect(arg.sheets[1].takeoff).toBe('A3-2-PCWR(S)-L55-e-20-08');
-    expect(arg.sheets[0].qrPngBase64).toBe('STUB');
-    expect(arg.sheets[1].qrPngBase64).toBe('STUB');
-    expect(renderStub).toHaveBeenCalledTimes(2);
+    expect(arg.sheets.map((s) => s.qrPngBase64)).toEqual([
+      'STUB',
+      'STUB',
+      'STUB',
+      'STUB',
+    ]);
+    expect(renderStub).toHaveBeenCalledTimes(4);
     renderStub.mock.calls.forEach((call) => {
       expect(call[1]).toBe(16);
       expect(call[2]).toBe(0);
@@ -365,9 +395,11 @@ describe('機台點位 QR 產生器頁面', () => {
     document.querySelector('#excel-list .btn-excel').click();
     await vi.waitFor(() => expect(excelBuildStub).toHaveBeenCalledTimes(1));
     const arg = excelBuildStub.mock.calls[0][0];
-    expect(arg.templateKey).toBe('a1pv');
     expect(arg.sheets).toHaveLength(1);
+    expect(arg.sheets[0].templateKey).toBe('a1pv');
+    expect(arg.sheets[0].templateSheetName).toBe('PV');
     expect(arg.sheets[0].sheetName).toBe('PV');
+    expect(arg.sheets[0].needsQr).toBe(false);
     expect(arg.sheets[0].qrPngBase64).toBeUndefined();
     expect(renderStub).not.toHaveBeenCalled();
     clickSpy.mockRestore();

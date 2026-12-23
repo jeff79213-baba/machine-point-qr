@@ -185,10 +185,13 @@
     var sheets = job.sheets.map(function (sheet) {
       var entry = {
         sheetName: sheet.sheetName,
+        templateKey: sheet.templateKey,
+        templateSheetName: sheet.templateSheetName,
         machineCode: job.machineCode,
         takeoff: sheet.takeoff,
+        needsQr: sheet.needsQr,
       };
-      if (job.needsQr) {
+      if (sheet.needsQr) {
         // Excel 的 QR 圖不放留白邊，直接填滿方框
         var dataUrl = window.MPQQR.renderDataUrl(sheet.qrText, 16, 0);
         entry.qrPngBase64 = dataUrl.split(',')[1];
@@ -200,7 +203,6 @@
       .then(function () {
         return window.MPQExcel.buildFile({
           JSZipImpl: window.JSZip,
-          templateKey: job.templateKey,
           sheets: sheets,
         });
       })

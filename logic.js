@@ -108,71 +108,76 @@
     var fc = opts.fc == null ? '' : String(opts.fc);
     var si = opts.si == null ? '' : String(opts.si);
     var safeMachine = sanitizeFilename(machineCode);
-    var counts = {};
 
-    function makeSheet(sheetName, takeoff, withQr) {
-      return {
-        sheetName: sheetName,
+    var groupOrder = [];
+    var groups = {};
+    var counters = { PV: 0, JW: 0, S: 0, R: 0 };
+
+    function getGroup(kind) {
+      if (!groups[kind]) {
+        groups[kind] = {
+          kind: kind,
+          machineCode: machineCode,
+          fileName: safeMachine + '-' + kind + '.xlsx',
+          sheets: [],
+        };
+        groupOrder.push(kind);
+      }
+      return groups[kind];
+    }
+
+    function addSheet(group, baseName, templateKey, templateSheetName, takeoff, withQr) {
+      var count = counters[baseName] || 0;
+      counters[baseName] = count + 1;
+      group.sheets.push({
+        sheetName: baseName + (count > 0 ? '(' + count + ')' : ''),
+        templateKey: templateKey,
+        templateSheetName: templateSheetName,
         takeoff: takeoff,
         system: detectSystem(takeoff),
+        needsQr: withQr,
         qrText: withQr
           ? buildQrText({ machineCode: machineCode, takeoff: takeoff, fc: fc, si: si })
           : null,
-      };
+      });
     }
 
-    var jobs = [];
     normalizeLines(opts.pointsText).forEach(function (line) {
       var isA3 = line.indexOf('A3') === 0;
-      var templatePrefix = isA3 ? '' : 'a1';
-      var kind;
-      var templateKey;
-      var baseName;
-      var sheets;
+      var prefix = isA3 ? '' : 'a1';
 
       if (/PCW(?![SR])/.test(line)) {
-        kind = 'PCW';
-        templateKey = templatePrefix + 'pcw';
-        baseName = safeMachine + '-PCW';
-        sheets = [
-          makeSheet('PCWS', line.replace(/PCW(?![SR])/g, 'PCWS'), isA3),
-          makeSheet('PCWR', line.replace(/PCW(?![SR])/g, 'PCWR'), isA3),
-        ];
+        var pcwGroup = getGroup('PCW');
+        addSheet(
+          pcwGroup,
+          'S',
+          prefix + 'pcw',
+          'PCWS',
+          line.replace(/PCW(?![SR])/g, 'PCWS'),
+          isA3
+        );
+        addSheet(
+          pcwGroup,
+          'R',
+          prefix + 'pcw',
+          'PCWR',
+          line.replace(/PCW(?![SR])/g, 'PCWR'),
+          isA3
+        );
       } else if (line.indexOf('PCWS') !== -1) {
-        kind = 'PCW-S';
-        templateKey = templatePrefix + 'pcw';
-        baseName = safeMachine + '-PCW-S';
-        sheets = [makeSheet('PCWS', line, isA3)];
+        addSheet(getGroup('PCW'), 'S', prefix + 'pcw', 'PCWS', line, isA3);
       } else if (line.indexOf('PCWR') !== -1) {
-        kind = 'PCW-R';
-        templateKey = templatePrefix + 'pcw';
-        baseName = safeMachine + '-PCW-R';
-        sheets = [makeSheet('PCWR', line, isA3)];
+        addSheet(getGroup('PCW'), 'R', prefix + 'pcw', 'PCWR', line, isA3);
       } else if (line.indexOf('JW') !== -1) {
-        kind = 'JW';
-        templateKey = templatePrefix + 'jw';
-        baseName = safeMachine + '-JW';
-        sheets = [makeSheet('JW', line, isA3)];
+        addSheet(getGroup('JW'), 'JW', prefix + 'jw', 'JW', line, isA3);
       } else {
-        kind = 'PV';
-        templateKey = templatePrefix + 'pv';
-        baseName = safeMachine + '-PV';
-        sheets = [makeSheet('PV', line, isA3)];
+        addSheet(getGroup('PV'), 'PV', prefix + 'pv', 'PV', line, isA3);
       }
-
-      var count = counts[baseName] || 0;
-      counts[baseName] = count + 1;
-
-      jobs.push({
-        kind: kind,
-        templateKey: templateKey,
-        needsQr: isA3,
-        machineCode: machineCode,
-        fileName: baseName + (count > 0 ? '(' + count + ')' : '') + '.xlsx',
-        sheets: sheets,
-      });
     });
-    return jobs;
+
+    return groupOrder.map(function (kind) {
+      return groups[kind];
+    });
   }
 
   return {

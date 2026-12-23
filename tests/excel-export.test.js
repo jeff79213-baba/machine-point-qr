@@ -14,20 +14,33 @@ function templateBytes(key) {
   return fs.readFileSync(path.join(TEMPLATE_DIR, key + '.xlsx'));
 }
 
+function jobFrom(machineCode, pointsText) {
+  return L.buildExcelJobs({ machineCode, pointsText, fc: FC, si: SI });
+}
+
 async function buildJob(job) {
+  const keys = [];
+  job.sheets.forEach((s) => {
+    if (!keys.includes(s.templateKey)) keys.push(s.templateKey);
+  });
+  const templates = {};
+  keys.forEach((k) => {
+    templates[k] = templateBytes(k);
+  });
   return E.buildWorkbookBytes({
     JSZipImpl: JSZip,
-    templateBytes: templateBytes(job.templateKey),
-    templateKey: job.templateKey,
-    machineCode: job.machineCode,
+    templates,
     sheets: job.sheets.map((s) => {
-      const sheet = {
+      const entry = {
         sheetName: s.sheetName,
+        templateKey: s.templateKey,
+        templateSheetName: s.templateSheetName,
         machineCode: job.machineCode,
         takeoff: s.takeoff,
+        needsQr: s.needsQr,
       };
-      if (job.needsQr) sheet.qrPngBase64 = TINY_PNG;
-      return sheet;
+      if (s.needsQr) entry.qrPngBase64 = TINY_PNG;
+      return entry;
     }),
   });
 }
@@ -42,163 +55,172 @@ async function openZip(bytes) {
   };
 }
 
-async function templateFileNames(key) {
-  const zip = await JSZip.loadAsync(templateBytes(key));
-  return Object.keys(zip.files).filter((n) => !zip.files[n].dir);
+function styleCounts(stylesXml) {
+  const fonts = stylesXml.match(/<fonts\b[^>]*count="(\d+)"/);
+  const xfs = stylesXml.match(/<cellXfs\b[^>]*count="(\d+)"/);
+  return {
+    fonts: fonts ? Number(fonts[1]) : 0,
+    cellXfs: xfs ? Number(xfs[1]) : 0,
+  };
 }
 
-function jobFrom(machineCode, pointsText) {
-  return L.buildExcelJobs({ machineCode, pointsText, fc: FC, si: SI });
+function assertStyleRefsValid(sheetXml, stylesXml) {
+  const counts = styleCounts(stylesXml);
+  expect(counts.cellXfs).toBeGreaterThan(0);
+  const bad = [];
+  sheetXml.replace(/<c\b[^>]*\bs="(\d+)"/g, (m, n) => {
+    if (Number(n) >= counts.cellXfs) bad.push('c:' + n);
+    return m;
+  });
+  sheetXml.replace(/<row\b[^>]*\bs="(\d+)"/g, (m, n) => {
+    if (Number(n) >= counts.cellXfs) bad.push('row:' + n);
+    return m;
+  });
+  sheetXml.replace(/<col\b[^>]*\bstyle="(\d+)"/g, (m, n) => {
+    if (Number(n) >= counts.cellXfs) bad.push('col:' + n);
+    return m;
+  });
+  expect(bad).toEqual([]);
 }
 
-describe('Excel 匯出：A3（含 QR）', () => {
-  it('PV：填入機台碼與點位、公式快取值更新、原設定保留、20 格都嵌入 QR', async () => {
-    const [job] = jobFrom('AVZHLM0100', 'A3-2-PV(S)-L20-f-14-04');
-    const bytes = await buildJob(job);
-    const out = await openZip(bytes);
-    const sheet = await out.text('xl/worksheets/sheet1.xml');
+function expectQrSheet(drawing, styleBefore) {
+  expect((drawing.match(/<xdr:sp /g) || []).length).toBe(20);
+  expect((drawing.match(/<xdr:pic>/g) || []).length).toBe(20);
+  expect((drawing.match(/r:embed="rId1"/g) || []).length).toBe(20);
+  expect(drawing).not.toContain('w="3175"');
+  expect(drawing).toContain('<a:ln><a:noFill/></a:ln>');
+  const anchors = drawing.match(
+    /<xdr:twoCellAnchor\b[^>]*>[\s\S]*?<\/xdr:twoCellAnchor>/g
+  );
+  expect(anchors).toHaveLength(40);
+  for (let i = 0; i < 20; i++) {
+    const boxFrom = anchors[i].match(/<xdr:from>[\s\S]*?<\/xdr:from>/)[0];
+    const boxTo = anchors[i].match(/<xdr:to>[\s\S]*?<\/xdr:to>/)[0];
+    expect(anchors[i + 20]).toContain(boxFrom);
+    expect(anchors[i + 20]).toContain(boxTo);
+  }
+  if (styleBefore !== undefined) expect(styleBefore).toBe(true);
+}
 
-    expect(sheet).toContain(
+describe('Excel 匯出：同系統一個檔、不同點位不同分頁（A3 含 QR）', () => {
+  it('PV×2：一個 PV 檔，分頁 PV、PV(1)，各自填入點位與 QR，樣式重新對應後仍有效', async () => {
+    const jobs = jobFrom(
+      'AVZHLM0100',
+      ['A3-2-PV(S)-L20-f-14-04', 'A3-2-PV(S)-L20-f-14-05'].join('\n')
+    );
+    expect(jobs).toHaveLength(1);
+    const job = jobs[0];
+    expect(job.fileName).toBe('AVZHLM0100-PV.xlsx');
+    const out = await openZip(await buildJob(job));
+
+    const workbook = await out.text('xl/workbook.xml');
+    expect(workbook).toContain('<sheet name="PV" sheetId="1" r:id="rId1"/>');
+    expect(workbook).toContain('<sheet name="PV(1)" sheetId="2" r:id="rId2"/>');
+    expect(workbook).toContain('&apos;PV&apos;!$A$1:$F$70');
+    expect(workbook).toContain('&apos;PV(1)&apos;!$A$1:$F$70');
+    expect(workbook).toContain('&apos;PV(1)&apos;!$B$2:$E$21');
+    expect(workbook).toContain('fullCalcOnLoad="1"');
+    expect(out.has('xl/sharedStrings.xml')).toBe(false);
+    expect(out.has('xl/calcChain.xml')).toBe(false);
+
+    const styles = await out.text('xl/styles.xml');
+    const counts = styleCounts(styles);
+    expect(counts.fonts).toBeGreaterThanOrEqual(16);
+    expect(counts.cellXfs).toBeGreaterThanOrEqual(20);
+
+    const sheet1 = await out.text('xl/worksheets/sheet1.xml');
+    const sheet2 = await out.text('xl/worksheets/sheet2.xml');
+    expect(sheet1).toContain('A3-2-PV(S)-L20-f-14-04');
+    expect(sheet1).not.toContain('A3-2-PV(S)-L20-f-14-05');
+    expect(sheet2).toContain('A3-2-PV(S)-L20-f-14-05');
+    expect(sheet1).toContain(
       '<c r="B4" s="10" t="inlineStr"><is><t xml:space="preserve">AVZHLM0100</t></is></c>'
     );
-    expect(sheet).toContain(
-      '<c r="E4" s="10" t="inlineStr"><is><t xml:space="preserve">AVZHLM0100</t></is></c>'
-    );
-    expect(sheet).toContain(
-      '<c r="B5" s="11" t="inlineStr"><is><t xml:space="preserve">A3-2-PV(S)-L20-f-14-04</t></is></c>'
-    );
-    expect(sheet).toContain(
-      '<c r="E5" s="11" t="inlineStr"><is><t xml:space="preserve">A3-2-PV(S)-L20-f-14-04</t></is></c>'
-    );
-    expect(sheet).not.toContain('(機台碼)');
-    expect(sheet).not.toContain('R1-PCW-L20-n.5-01-06');
-    expect(sheet).toContain('<f>$B$4</f><v>AVZHLM0100</v>');
-    expect(sheet).toContain('<f>$E$4</f><v>AVZHLM0100</v>');
-    expect(sheet).toContain('<f>$B$5</f><v>A3-2-PV(S)-L20-f-14-04</v>');
-    expect(sheet).toContain('<f>$E$5</f><v>A3-2-PV(S)-L20-f-14-04</v>');
-    // 原範本列高與樣式設定不動
-    expect(sheet).toContain('ht="40.15"');
-    expect(await out.text('xl/sharedStrings.xml')).toContain('施作廠商:富呈科技');
+    expect(sheet1).toContain('<f>$B$4</f><v>AVZHLM0100</v>');
+    expect(sheet1).toContain('<f>$E$5</f><v>A3-2-PV(S)-L20-f-14-04</v>');
+    expect(sheet2).toContain('<f>$B$5</f><v>A3-2-PV(S)-L20-f-14-05</v>');
+    expect(sheet1).not.toContain('t="s"');
+    expect(sheet2).not.toContain('t="s"');
+    expect(sheet1).not.toContain('(機台碼)');
+    expect(sheet1).not.toContain('R1-PCW-L20-n.5-01-06');
+    expect(sheet1).toContain('施作廠商:富呈科技');
+    expect(sheet1).toContain('ht="40.15"');
+    assertStyleRefsValid(sheet1, styles);
+    assertStyleRefsValid(sheet2, styles);
 
-    // 公式數量與範本相同（沒有改壞公式）
-    const tplZip = await JSZip.loadAsync(templateBytes('pv'));
-    const tplSheet = await tplZip.file('xl/worksheets/sheet1.xml').async('string');
-    expect((sheet.match(/<f>/g) || []).length).toBe(
-      (tplSheet.match(/<f>/g) || []).length
-    );
-
-    // 20 個原方框 + 20 張 QR 圖，框仍在、圖嵌在框內
-    const drawing = await out.text('xl/drawings/drawing1.xml');
-    expect((drawing.match(/<xdr:sp /g) || []).length).toBe(20);
-    expect((drawing.match(/<xdr:pic>/g) || []).length).toBe(20);
-    expect((drawing.match(/<xdr:twoCellAnchor/g) || []).length).toBe(40);
-    expect((drawing.match(/r:embed="rId1"/g) || []).length).toBe(20);
-    expect(drawing).toContain('xmlns:r=');
-    // 不畫方框邊線、QR 圖錨點與原方框完全相同（不留邊、直接佈滿）
-    expect(drawing).not.toContain('w="3175"');
-    expect(drawing).toContain('<a:ln><a:noFill/></a:ln>');
-    const anchors = drawing.match(
-      /<xdr:twoCellAnchor\b[^>]*>[\s\S]*?<\/xdr:twoCellAnchor>/g
-    );
-    expect(anchors).toHaveLength(40);
-    for (let i = 0; i < 20; i++) {
-      const boxFrom = anchors[i].match(/<xdr:from>[\s\S]*?<\/xdr:from>/)[0];
-      const boxTo = anchors[i].match(/<xdr:to>[\s\S]*?<\/xdr:to>/)[0];
-      expect(anchors[i + 20]).toContain(boxFrom);
-      expect(anchors[i + 20]).toContain(boxTo);
-    }
+    // 兩張分頁各自有一份 drawing 與 QR 圖，且都無邊框、填滿方框
     expect(out.has('xl/media/image1.png')).toBe(true);
-    const rels = await out.text('xl/drawings/_rels/drawing1.xml.rels');
-    expect(rels).toContain('Target="../media/image1.png"');
-    const contentTypes = await out.text('[Content_Types].xml');
-    expect(contentTypes).toContain('Extension="png"');
+    expect(out.has('xl/media/image2.png')).toBe(true);
+    expectQrSheet(await out.text('xl/drawings/drawing1.xml'));
+    expectQrSheet(await out.text('xl/drawings/drawing2.xml'));
+    expect(await out.text('xl/drawings/_rels/drawing1.xml.rels')).toContain(
+      'Target="../media/image1.png"'
+    );
+    expect(await out.text('xl/drawings/_rels/drawing2.xml.rels')).toContain(
+      'Target="../media/image2.png"'
+    );
+    const ct = await out.text('[Content_Types].xml');
+    expect(ct).toContain('/xl/drawings/drawing1.xml');
+    expect(ct).toContain('/xl/drawings/drawing2.xml');
+    expect(ct).toContain('Extension="png"');
+    expect(await out.text('xl/worksheets/_rels/sheet1.xml.rels')).toContain(
+      '../drawings/drawing1.xml'
+    );
+    expect(await out.text('xl/worksheets/_rels/sheet2.xml.rels')).toContain(
+      '../drawings/drawing2.xml'
+    );
   });
 
-  it('JW：工作表名稱依點位改為 JW，定義名稱與文件名稱同步更新', async () => {
-    const [job] = jobFrom('AVZHLM0100', 'A3-2-JW(S)-L55-e-15-01');
-    const bytes = await buildJob(job);
-    const out = await openZip(bytes);
+  it('PCW×2：一個 PCW 檔，分頁依序 S、R、S(1)、R(1)，各自帶自己的 QR', async () => {
+    const [job] = jobFrom(
+      'AVZHLM0100',
+      ['A3-2-PCW(S)-L55-e-20-08', 'A3-2-PCW(S)-L55-e-20-09'].join('\n')
+    );
+    expect(job.fileName).toBe('AVZHLM0100-PCW.xlsx');
+    const out = await openZip(await buildJob(job));
     const workbook = await out.text('xl/workbook.xml');
-    expect(workbook).toContain('<sheet name="JW"');
-    expect(workbook).not.toContain('<sheet name="PV"');
-    expect(workbook).toContain('>JW!$B$2:$E$21</definedName>');
-    expect(workbook).toContain('>JW!$A$1:$F$70</definedName>');
-    const app = await out.text('docProps/app.xml');
-    expect(app).toContain('<vt:lpstr>JW</vt:lpstr>');
-    expect(app).toContain('<vt:lpstr>JW!Print_Area</vt:lpstr>');
+    ['S', 'R', 'S(1)', 'R(1)'].forEach((name, idx) => {
+      expect(workbook).toContain(
+        '<sheet name="' + name + '" sheetId="' + (idx + 1) + '" r:id="rId' + (idx + 1) + '"/>'
+      );
+    });
+    expect(workbook).toContain('&apos;S(1)&apos;!$A$1:$F$70');
+    expect(workbook).toContain('&apos;R(1)&apos;!$A$1:$F$70');
+
+    const expected = [
+      'A3-2-PCWS(S)-L55-e-20-08',
+      'A3-2-PCWR(S)-L55-e-20-08',
+      'A3-2-PCWS(S)-L55-e-20-09',
+      'A3-2-PCWR(S)-L55-e-20-09',
+    ];
+    for (let i = 0; i < 4; i++) {
+      const sheet = await out.text('xl/worksheets/sheet' + (i + 1) + '.xml');
+      expect(sheet).toContain(expected[i]);
+      expect(sheet).toContain('AVZHLM0100');
+      expected.forEach((other, j) => {
+        if (j !== i) expect(sheet).not.toContain(other);
+      });
+      expect(out.has('xl/media/image' + (i + 1) + '.png')).toBe(true);
+      expectQrSheet(await out.text('xl/drawings/drawing' + (i + 1) + '.xml'));
+      expect(
+        await out.text('xl/drawings/_rels/drawing' + (i + 1) + '.xml.rels')
+      ).toContain('Target="../media/image' + (i + 1) + '.png"');
+    }
+  });
+
+  it('JW：分頁名稱直接用 JW（範本原本叫 PV 也沒差）', async () => {
+    const [job] = jobFrom('AVZHLM0100', 'A3-2-JW(S)-L55-e-15-01');
+    expect(job.fileName).toBe('AVZHLM0100-JW.xlsx');
+    const out = await openZip(await buildJob(job));
+    const workbook = await out.text('xl/workbook.xml');
+    expect(workbook).toContain('<sheet name="JW" sheetId="1" r:id="rId1"/>');
+    expect(workbook).not.toContain('name="PV"');
+    expect(workbook).toContain('&apos;JW&apos;!$A$1:$F$70');
     const sheet = await out.text('xl/worksheets/sheet1.xml');
     expect(sheet).toContain('A3-2-JW(S)-L55-e-15-01');
     expect(sheet).toContain('AVZHLM0100');
-  });
-
-  it('裸 PCW：一個檔含 PCWS、PCWR 兩張工作表，各自填入 S / R 點位與自己的 QR', async () => {
-    const [job] = jobFrom('AVZHLM0100', 'A3-2-PCW(S)-L55-e-20-08');
-    const bytes = await buildJob(job);
-    const out = await openZip(bytes);
-    const workbook = await out.text('xl/workbook.xml');
-    expect(workbook).toContain('<sheet name="PCWS"');
-    expect(workbook).toContain('<sheet name="PCWR"');
-
-    const sheet1 = await out.text('xl/worksheets/sheet1.xml');
-    const sheet2 = await out.text('xl/worksheets/sheet2.xml');
-    expect(sheet1).toContain('A3-2-PCWS(S)-L55-e-20-08');
-    expect(sheet2).toContain('A3-2-PCWR(S)-L55-e-20-08');
-    expect(sheet1).not.toContain('A3-2-PCWR');
-    expect(sheet2).not.toContain('A3-2-PCWS');
-
-    expect(out.has('xl/media/image1.png')).toBe(true);
-    expect(out.has('xl/media/image2.png')).toBe(true);
-    const drawing1 = await out.text('xl/drawings/drawing1.xml');
-    const drawing2 = await out.text('xl/drawings/drawing2.xml');
-    expect((drawing1.match(/<xdr:pic>/g) || []).length).toBe(20);
-    expect((drawing2.match(/<xdr:pic>/g) || []).length).toBe(20);
-    expect((await out.text('xl/drawings/_rels/drawing2.xml.rels')).length).toBeGreaterThan(0);
-  });
-
-  it('PCWS 單獨一行：只留 PCWS 工作表的單一檔案（PCW-S）', async () => {
-    const [job] = jobFrom('AVZHLM0100', 'A3-2-PCWS(S)-L55-e-21-01');
-    expect(job.fileName).toBe('AVZHLM0100-PCW-S.xlsx');
-    const bytes = await buildJob(job);
-    const out = await openZip(bytes);
-    const workbook = await out.text('xl/workbook.xml');
-    expect(workbook).toContain('<sheet name="PCWS"');
-    expect(workbook).not.toContain('PCWR');
-    expect(out.has('xl/worksheets/sheet1.xml')).toBe(true);
-    expect(out.has('xl/worksheets/sheet2.xml')).toBe(false);
-    expect(out.has('xl/drawings/drawing1.xml')).toBe(true);
-    expect(out.has('xl/drawings/drawing2.xml')).toBe(false);
-    expect(out.has('xl/calcChain.xml')).toBe(false);
-    expect(await out.text('xl/_rels/workbook.xml.rels')).not.toContain('sheet2.xml');
-    expect(await out.text('[Content_Types].xml')).not.toContain('/xl/worksheets/sheet2.xml');
-    expect(out.has('xl/media/image1.png')).toBe(true);
-    expect(out.has('xl/media/image2.png')).toBe(false);
-    const sheet1 = await out.text('xl/worksheets/sheet1.xml');
-    expect(sheet1).toContain('A3-2-PCWS(S)-L55-e-21-01');
-  });
-
-  it('PCWR 單獨一行：只留 PCWR 工作表的單一檔案（PCW-R），定義名稱重新編號', async () => {
-    const [job] = jobFrom('AVZHLM0100', 'A3-2-PCWR(S)-L55-e-21-02');
-    expect(job.fileName).toBe('AVZHLM0100-PCW-R.xlsx');
-    const bytes = await buildJob(job);
-    const out = await openZip(bytes);
-    const workbook = await out.text('xl/workbook.xml');
-    expect(workbook).toContain('<sheet name="PCWR"');
-    expect(workbook).not.toContain('PCWS');
-    expect(workbook).not.toContain('localSheetId="1"');
-    expect(workbook).toContain('localSheetId="0"');
-    expect(out.has('xl/worksheets/sheet1.xml')).toBe(false);
-    expect(out.has('xl/worksheets/sheet2.xml')).toBe(true);
-    expect(out.has('xl/drawings/drawing1.xml')).toBe(false);
-    expect(out.has('xl/drawings/drawing2.xml')).toBe(true);
-    expect(out.has('xl/drawings/_rels/drawing1.xml.rels')).toBe(false);
-    expect(out.has('xl/drawings/_rels/drawing2.xml.rels')).toBe(true);
-    expect(out.has('xl/media/image1.png')).toBe(true);
-    expect(await out.text('[Content_Types].xml')).not.toContain('/xl/worksheets/sheet1.xml');
-    expect(await out.text('[Content_Types].xml')).not.toContain('/xl/drawings/drawing1.xml');
-    const sheet2 = await out.text('xl/worksheets/sheet2.xml');
-    expect(sheet2).toContain('A3-2-PCWR(S)-L55-e-21-02');
-    expect(sheet2).not.toContain('<f>$B$4</f><v>1</v>');
-    expect(sheet2).not.toContain('<f>$E$4</f><v>6</v>');
+    expect(sheet).not.toContain('t="s"');
+    expectQrSheet(await out.text('xl/drawings/drawing1.xml'));
   });
 
   it('需要 QR 的範本若沒給 QR 圖會拒絕產生', async () => {
@@ -206,63 +228,129 @@ describe('Excel 匯出：A3（含 QR）', () => {
     await expect(
       E.buildWorkbookBytes({
         JSZipImpl: JSZip,
-        templateBytes: templateBytes('pv'),
-        templateKey: 'pv',
-        machineCode: job.machineCode,
-        sheets: [{ sheetName: 'PV', takeoff: job.sheets[0].takeoff }],
+        templates: { pv: templateBytes('pv') },
+        sheets: [
+          {
+            sheetName: 'PV',
+            templateKey: 'pv',
+            templateSheetName: 'PV',
+            machineCode: 'AVZHLM0100',
+            takeoff: 'A3-2-PV(S)-L20-f-14-04',
+            needsQr: true,
+          },
+        ],
       })
     ).rejects.toThrow('缺少 QR 圖');
   });
 });
 
-describe('Excel 匯出：A1 / A2（無 QR、無 FC / SI）', () => {
-  it('PV：用 A1A2 範本，只填機台碼與點位，不加入任何圖片', async () => {
+describe('Excel 匯出：A1 / A2（無 QR）與混合分頁', () => {
+  it('A1 PV：用 A1A2 範本，不加入任何圖片或 drawing', async () => {
     const [job] = jobFrom('AVZHLM0100', 'A1-2-PV(S)-L40-h-12-02');
-    expect(job.templateKey).toBe('a1pv');
-    expect(job.needsQr).toBe(false);
-    const bytes = await buildJob(job);
-    const out = await openZip(bytes);
+    expect(job.sheets[0].templateKey).toBe('a1pv');
+    const out = await openZip(await buildJob(job));
     const sheet = await out.text('xl/worksheets/sheet1.xml');
-
     expect(sheet).toContain('AVZHLM0100');
     expect(sheet).toContain('A1-2-PV(S)-L40-h-12-02');
     expect(sheet).not.toContain('<f>$B$4</f><v>1</v>');
     expect(sheet).toContain('<f>$B$4</f><v>AVZHLM0100</v>');
+    expect(sheet).not.toContain('t="s"');
     expect(out.names.some((n) => n.includes('media'))).toBe(false);
     expect(out.names.some((n) => n.includes('drawings'))).toBe(false);
-    expect(out.names.sort()).toEqual((await templateFileNames('a1pv')).sort());
+    expect(await out.text('[Content_Types].xml')).not.toContain('Extension="png"');
+    const styles = await out.text('xl/styles.xml');
+    assertStyleRefsValid(sheet, styles);
   });
 
-  it('PCW：A2 裸 PCW 用 A1A2 PCW 範本，兩張工作表分別填入 PCWS / PCWR，無 QR 圖', async () => {
-    const [job] = jobFrom('AVZHLM0100', 'A2-2-PCW(S)-L55-e-20-08');
-    expect(job.templateKey).toBe('a1pcw');
-    const bytes = await buildJob(job);
-    const out = await openZip(bytes);
+  it('A2 PCW×2：一個檔分頁 S、R、S(1)、R(1)，用 A1A2 範本、無 QR', async () => {
+    const [job] = jobFrom(
+      'AVZHLM0100',
+      ['A2-2-PCW(S)-L55-e-20-08', 'A2-2-PCW(S)-L55-e-20-09'].join('\n')
+    );
+    const out = await openZip(await buildJob(job));
     const workbook = await out.text('xl/workbook.xml');
-    expect(workbook).toContain('<sheet name="PCWS"');
-    expect(workbook).toContain('<sheet name="PCWR"');
+    expect(workbook).toContain('<sheet name="S"');
+    expect(workbook).toContain('<sheet name="R(1)"');
     expect(await out.text('xl/worksheets/sheet1.xml')).toContain(
       'A2-2-PCWS(S)-L55-e-20-08'
     );
     expect(await out.text('xl/worksheets/sheet2.xml')).toContain(
       'A2-2-PCWR(S)-L55-e-20-08'
     );
+    expect(await out.text('xl/worksheets/sheet4.xml')).toContain(
+      'A2-2-PCWR(S)-L55-e-20-09'
+    );
     expect(out.names.some((n) => n.includes('media'))).toBe(false);
+    expect(out.names.some((n) => n.includes('drawings'))).toBe(false);
   });
 
-  it('A1 PCWR 單獨一行：A1A2 PCW 範本也只留 PCWR 工作表', async () => {
-    const [job] = jobFrom('AVZHLM0100', 'A1-2-PCWR(S)-L55-e-21-02');
-    expect(job.templateKey).toBe('a1pcw');
-    const bytes = await buildJob(job);
-    const out = await openZip(bytes);
-    const workbook = await out.text('xl/workbook.xml');
-    expect(workbook).toContain('<sheet name="PCWR"');
-    expect(workbook).not.toContain('PCWS');
-    expect(out.has('xl/worksheets/sheet1.xml')).toBe(false);
-    expect(out.has('xl/worksheets/sheet2.xml')).toBe(true);
-    expect(out.names.some((n) => n.includes('media'))).toBe(false);
-    expect(await out.text('xl/worksheets/sheet2.xml')).toContain(
-      'A1-2-PCWR(S)-L55-e-21-02'
+  it('同一個 PV 檔混合 A3 與 A1 分頁：A3 分頁有 QR、A1 分頁沒有，樣式合併仍正確', async () => {
+    const [job] = jobFrom(
+      'AVZHLM0100',
+      ['A3-2-PV(S)-L20-f-14-04', 'A1-2-PV(S)-L40-h-12-02'].join('\n')
+    );
+    expect(job.sheets.map((s) => s.sheetName)).toEqual(['PV', 'PV(1)']);
+    expect(job.sheets.map((s) => s.templateKey)).toEqual(['pv', 'a1pv']);
+    const out = await openZip(await buildJob(job));
+
+    expect(out.has('xl/media/image1.png')).toBe(true);
+    expect(out.has('xl/media/image2.png')).toBe(false);
+    expect(out.has('xl/drawings/drawing1.xml')).toBe(true);
+    expect(out.has('xl/drawings/drawing2.xml')).toBe(false);
+    expect(await out.text('xl/worksheets/_rels/sheet1.xml.rels')).toContain(
+      '../drawings/drawing1.xml'
+    );
+    expect(await out.text('xl/worksheets/_rels/sheet2.xml.rels')).not.toContain(
+      'drawing'
+    );
+    expectQrSheet(await out.text('xl/drawings/drawing1.xml'));
+
+    const styles = await out.text('xl/styles.xml');
+    const sheet1 = await out.text('xl/worksheets/sheet1.xml');
+    const sheet2 = await out.text('xl/worksheets/sheet2.xml');
+    expect(sheet1).toContain('A3-2-PV(S)-L20-f-14-04');
+    expect(sheet2).toContain('A1-2-PV(S)-L40-h-12-02');
+    assertStyleRefsValid(sheet1, styles);
+    assertStyleRefsValid(sheet2, styles);
+    const counts = styleCounts(styles);
+    expect(counts.fonts).toBe(16);
+    expect(counts.cellXfs).toBe(20);
+  });
+
+  it('同一個 PCW 檔混合 A3 與 A2 分頁：A3 的 S/R 有 QR，A2 的 S(1)/R(1) 沒有，字型合併正確', async () => {
+    const [job] = jobFrom(
+      'AVZHLM0100',
+      ['A3-2-PCW(S)-L55-e-20-08', 'A2-2-PCW(S)-L55-e-20-09'].join('\n')
+    );
+    expect(job.sheets.map((s) => s.sheetName)).toEqual([
+      'S',
+      'R',
+      'S(1)',
+      'R(1)',
+    ]);
+    const out = await openZip(await buildJob(job));
+    expect(out.has('xl/media/image1.png')).toBe(true);
+    expect(out.has('xl/media/image2.png')).toBe(true);
+    expect(out.has('xl/media/image3.png')).toBe(false);
+    expect(out.has('xl/drawings/drawing3.xml')).toBe(false);
+    expect(await out.text('xl/worksheets/_rels/sheet3.xml.rels')).not.toContain(
+      'drawing'
+    );
+
+    const styles = await out.text('xl/styles.xml');
+    const counts = styleCounts(styles);
+    expect(counts.fonts).toBeGreaterThanOrEqual(17);
+    expect(counts.cellXfs).toBeGreaterThanOrEqual(28);
+    for (let i = 1; i <= 4; i++) {
+      const sheet = await out.text('xl/worksheets/sheet' + i + '.xml');
+      expect(sheet).not.toContain('t="s"');
+      assertStyleRefsValid(sheet, styles);
+    }
+    expect(await out.text('xl/worksheets/sheet3.xml')).toContain(
+      'A2-2-PCWS(S)-L55-e-20-09'
+    );
+    expect(await out.text('xl/worksheets/sheet4.xml')).toContain(
+      'A2-2-PCWR(S)-L55-e-20-09'
     );
   });
 });

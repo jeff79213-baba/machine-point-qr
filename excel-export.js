@@ -7,90 +7,26 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  var LAYOUTS = {
-    pv: {
-      qr: true,
-      sheets: {
-        PV: {
-          sheetFile: 'xl/worksheets/sheet1.xml',
-          sheetRelsFile: 'xl/worksheets/_rels/sheet1.xml.rels',
-          drawingFile: 'xl/drawings/drawing1.xml',
-          templateSheetName: 'PV',
-        },
-      },
-    },
-    jw: {
-      qr: true,
-      sheets: {
-        JW: {
-          sheetFile: 'xl/worksheets/sheet1.xml',
-          sheetRelsFile: 'xl/worksheets/_rels/sheet1.xml.rels',
-          drawingFile: 'xl/drawings/drawing1.xml',
-          templateSheetName: 'PV',
-        },
-      },
-    },
+  // 每個範本裡有哪些工作表、工作表 XML 的位置
+  var TEMPLATE_SHEETS = {
+    pv: { PV: 'xl/worksheets/sheet1.xml' },
+    jw: { JW: 'xl/worksheets/sheet1.xml' },
     pcw: {
-      qr: true,
-      sheets: {
-        PCWS: {
-          sheetFile: 'xl/worksheets/sheet1.xml',
-          sheetRelsFile: 'xl/worksheets/_rels/sheet1.xml.rels',
-          drawingFile: 'xl/drawings/drawing1.xml',
-          templateSheetName: 'PCWS',
-        },
-        PCWR: {
-          sheetFile: 'xl/worksheets/sheet2.xml',
-          sheetRelsFile: 'xl/worksheets/_rels/sheet2.xml.rels',
-          drawingFile: 'xl/drawings/drawing2.xml',
-          templateSheetName: 'PCWR',
-        },
-      },
+      PCWS: 'xl/worksheets/sheet1.xml',
+      PCWR: 'xl/worksheets/sheet2.xml',
     },
-    a1pv: {
-      qr: false,
-      sheets: {
-        PV: {
-          sheetFile: 'xl/worksheets/sheet1.xml',
-          sheetRelsFile: 'xl/worksheets/_rels/sheet1.xml.rels',
-          templateSheetName: 'PV',
-        },
-      },
-    },
-    a1jw: {
-      qr: false,
-      sheets: {
-        JW: {
-          sheetFile: 'xl/worksheets/sheet1.xml',
-          sheetRelsFile: 'xl/worksheets/_rels/sheet1.xml.rels',
-          templateSheetName: 'JW',
-        },
-      },
-    },
+    a1pv: { PV: 'xl/worksheets/sheet1.xml' },
+    a1jw: { JW: 'xl/worksheets/sheet1.xml' },
     a1pcw: {
-      qr: false,
-      sheets: {
-        PCWS: {
-          sheetFile: 'xl/worksheets/sheet1.xml',
-          sheetRelsFile: 'xl/worksheets/_rels/sheet1.xml.rels',
-          templateSheetName: 'PCWS',
-        },
-        PCWR: {
-          sheetFile: 'xl/worksheets/sheet2.xml',
-          sheetRelsFile: 'xl/worksheets/_rels/sheet2.xml.rels',
-          templateSheetName: 'PCWR',
-        },
-      },
+      PCWS: 'xl/worksheets/sheet1.xml',
+      PCWR: 'xl/worksheets/sheet2.xml',
     },
   };
 
-  var DRAWING_RELS_TYPE =
-    'http://schemas.openxmlformats.org/officeDocument/2006/relationships/image';
   var RELS_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
-  var R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
-
-  // QR 圖直接佈滿範本的方框、不保留邊框
-  var QR_INSET_EMU = 0;
+  var OFFICE_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  var DRAWING_RELS_TYPE = OFFICE_REL + '/image';
+  var R_NS = OFFICE_REL;
 
   function escapeXml(value) {
     return String(value)
@@ -103,9 +39,169 @@
 
   function readText(zip, path) {
     var file = zip.file(path);
-    if (!file) throw new Error('範本缺少檔案：' + path);
+    if (!file) throw new Error('缺少檔案：' + path);
     return file.async('string');
   }
+
+  function resolvePath(baseDir, target) {
+    if (target.charAt(0) === '/') return target.slice(1);
+    var parts = baseDir.split('/').concat(target.split('/'));
+    var out = [];
+    parts.forEach(function (part) {
+      if (!part || part === '.') return;
+      if (part === '..') out.pop();
+      else out.push(part);
+    });
+    return out.join('/');
+  }
+
+  function parseRels(xml) {
+    var rels = [];
+    String(xml || '').replace(/<Relationship\b([^>]*?)\/>/g, function (m, attrs) {
+      var id = (attrs.match(/\bId="([^"]+)"/) || [])[1];
+      var type = (attrs.match(/\bType="([^"]+)"/) || [])[1];
+      var target = (attrs.match(/\bTarget="([^"]+)"/) || [])[1];
+      if (id && type && target) rels.push({ id: id, type: type, target: target });
+      return m;
+    });
+    return rels;
+  }
+
+  // ---- 共用字串 -> inlineStr（合併不同範本的工作表時不需要共用字串表）----
+
+  function parseSharedStrings(xml) {
+    var list = [];
+    String(xml || '').replace(/<si\b[^>]*>([\s\S]*?)<\/si>/g, function (m, inner) {
+      list.push(inner);
+      return m;
+    });
+    return list;
+  }
+
+  function convertSharedStringsToInline(sheetXml, sst) {
+    return sheetXml.replace(
+      /<c\b([^>]*?)(?<!\/)>([\s\S]*?)<\/c>/g,
+      function (whole, attrs, body) {
+        if (!/\bt="s"/.test(attrs)) return whole;
+        var m = body.match(/<v>\s*(\d+)\s*<\/v>/);
+        if (!m) return whole;
+        var inner = sst[Number(m[1])];
+        if (inner == null) return whole;
+        var newAttrs = attrs.replace(/\s+t="s"/, ' t="inlineStr"');
+        return '<c' + newAttrs + '><is>' + inner + '</is></c>';
+      }
+    );
+  }
+
+  // ---- 樣式合併（各範本的 fonts / cellXfs 取聯集並重新對應索引）----
+
+  function extractSection(xml, tag) {
+    var re = new RegExp('<' + tag + '\\b([^>]*?)(?:/>|>([\\s\\S]*?)</' + tag + '>)');
+    var m = xml.match(re);
+    if (!m) return null;
+    return { attrs: m[1] || '', inner: m[2] == null ? '' : m[2], full: m[0] };
+  }
+
+  function extractItems(inner, itemTag) {
+    if (!inner) return [];
+    var re = new RegExp(
+      '<' + itemTag + '\\b[^>]*?(?:/>|>[\\s\\S]*?</' + itemTag + '>)',
+      'g'
+    );
+    return inner.match(re) || [];
+  }
+
+  function parseStyles(xml) {
+    var fontsSec = extractSection(xml, 'fonts');
+    var xfsSec = extractSection(xml, 'cellXfs');
+    return {
+      fonts: fontsSec ? extractItems(fontsSec.inner, 'font') : [],
+      cellXfs: xfsSec ? extractItems(xfsSec.inner, 'xf') : [],
+    };
+  }
+
+  function buildMergedStyles(stylesByKey) {
+    var keys = Object.keys(stylesByKey);
+    var baseXml = stylesByKey[keys[0]].xml;
+    var fontUnion = [];
+    var xfUnion = [];
+    var xfMaps = {};
+
+    keys.forEach(function (key) {
+      var parsed = parseStyles(stylesByKey[key].xml);
+      var fontMap = parsed.fonts.map(function (font) {
+        var idx = fontUnion.indexOf(font);
+        if (idx === -1) {
+          fontUnion.push(font);
+          idx = fontUnion.length - 1;
+        }
+        return idx;
+      });
+      var xfMap = parsed.cellXfs.map(function (xf) {
+        var mapped = xf.replace(/fontId="(\d+)"/, function (m, n) {
+          var mappedFont = fontMap[Number(n)];
+          return 'fontId="' + (mappedFont == null ? Number(n) : mappedFont) + '"';
+        });
+        var idx = xfUnion.indexOf(mapped);
+        if (idx === -1) {
+          xfUnion.push(mapped);
+          idx = xfUnion.length - 1;
+        }
+        return idx;
+      });
+      xfMaps[key] = xfMap;
+    });
+
+    var stylesXml = baseXml.replace(
+      /<fonts\b([^>]*?)(?:\/>|>[\s\S]*?<\/fonts>)/,
+      function (m, attrs) {
+        return (
+          '<fonts' +
+          attrs.replace(/count="\d+"/, 'count="' + fontUnion.length + '"') +
+          '>' +
+          fontUnion.join('') +
+          '</fonts>'
+        );
+      }
+    );
+    stylesXml = stylesXml.replace(
+      /<cellXfs\b([^>]*?)(?:\/>|>[\s\S]*?<\/cellXfs>)/,
+      function (m, attrs) {
+        return (
+          '<cellXfs' +
+          attrs.replace(/count="\d+"/, 'count="' + xfUnion.length + '"') +
+          '>' +
+          xfUnion.join('') +
+          '</cellXfs>'
+        );
+      }
+    );
+
+    return { stylesXml: stylesXml, xfMaps: xfMaps };
+  }
+
+  function remapStyleAttr(attrs, attrName, xfMap) {
+    var re = new RegExp('(\\b' + attrName + '=")(\\d+)(")');
+    return attrs.replace(re, function (m, p1, n, p3) {
+      var mapped = xfMap[Number(n)];
+      return p1 + (mapped == null ? n : mapped) + p3;
+    });
+  }
+
+  function remapStylesInSheet(sheetXml, xfMap) {
+    var xml = sheetXml.replace(/<c\b([^>]*)>/g, function (m, attrs) {
+      return '<c' + remapStyleAttr(attrs, 's', xfMap) + '>';
+    });
+    xml = xml.replace(/<row\b([^>]*)>/g, function (m, attrs) {
+      return '<row' + remapStyleAttr(attrs, 's', xfMap) + '>';
+    });
+    xml = xml.replace(/<col\b([^>]*)\/>/g, function (m, attrs) {
+      return '<col' + remapStyleAttr(attrs, 'style', xfMap) + '/>';
+    });
+    return xml;
+  }
+
+  // ---- 填入機台碼、點位，並更新公式快取值 ----
 
   function replaceCellWithInlineString(sheetXml, coord, text) {
     var pattern = new RegExp('<c r="' + coord + '"[^>]*?(?:/>|>[\\s\\S]*?</c>)');
@@ -127,34 +223,39 @@
   }
 
   function patchFormulaCachedValues(sheetXml, machineCode, takeoff) {
-    return sheetXml.replace(/<c\b([^>]*)(?<!\/)>([\s\S]*?)<\/c>/g, function (whole, attrs, body) {
-      var formulaMatch = body.match(/<f[^>]*>([\s\S]*?)<\/f>/);
-      if (!formulaMatch) return whole;
-      var formula = formulaMatch[1].trim();
-      var newValue = null;
-      if (/\$[BE]\$4$/.test(formula)) newValue = machineCode;
-      else if (/\$[BE]\$5$/.test(formula)) newValue = takeoff;
-      if (newValue == null) return whole;
-      var cleanAttrs = attrs.replace(/\s+t="[^"]*"/g, '');
-      return (
-        '<c' +
-        cleanAttrs +
-        ' t="str"><f>' +
-        formulaMatch[1] +
-        '</f><v>' +
-        escapeXml(newValue) +
-        '</v></c>'
-      );
-    });
+    return sheetXml.replace(
+      /<c\b([^>]*)(?<!\/)>([\s\S]*?)<\/c>/g,
+      function (whole, attrs, body) {
+        var formulaMatch = body.match(/<f[^>]*>([\s\S]*?)<\/f>/);
+        if (!formulaMatch) return whole;
+        var formula = formulaMatch[1].trim();
+        var newValue = null;
+        if (/\$[BE]\$4$/.test(formula)) newValue = machineCode;
+        else if (/\$[BE]\$5$/.test(formula)) newValue = takeoff;
+        if (newValue == null) return whole;
+        var cleanAttrs = attrs.replace(/\s+t="[^"]*"/g, '');
+        return (
+          '<c' +
+          cleanAttrs +
+          ' t="str"><f>' +
+          formulaMatch[1] +
+          '</f><v>' +
+          escapeXml(newValue) +
+          '</v></c>'
+        );
+      }
+    );
   }
 
-  function patchSheetXml(sheetXml, machineCode, takeoff) {
+  function patchSheetContent(sheetXml, machineCode, takeoff) {
     var xml = replaceCellWithInlineString(sheetXml, 'B4', machineCode);
     xml = replaceCellWithInlineString(xml, 'E4', machineCode);
     xml = replaceCellWithInlineString(xml, 'B5', takeoff);
     xml = replaceCellWithInlineString(xml, 'E5', takeoff);
     return patchFormulaCachedValues(xml, machineCode, takeoff);
   }
+
+  // ---- 把 QR 圖嵌進每個標籤右上角的方框（無邊框、直接填滿）----
 
   function adjustAnchorPoint(pointXml, delta) {
     return pointXml
@@ -167,7 +268,8 @@
   }
 
   function buildPicAnchors(drawingXml, relId) {
-    var anchors = drawingXml.match(/<xdr:twoCellAnchor\b[^>]*>[\s\S]*?<\/xdr:twoCellAnchor>/g) || [];
+    var anchors =
+      drawingXml.match(/<xdr:twoCellAnchor\b[^>]*>[\s\S]*?<\/xdr:twoCellAnchor>/g) || [];
     var pics = anchors
       .map(function (anchor, index) {
         var fromMatch = anchor.match(/<xdr:from>([\s\S]*?)<\/xdr:from>/);
@@ -179,25 +281,40 @@
         var offY = offMatch ? offMatch[2] : '0';
         var extCx = extMatch ? extMatch[1] : '0';
         var extCy = extMatch ? extMatch[2] : '0';
-        var fromXml = adjustAnchorPoint(fromMatch[1], QR_INSET_EMU);
-        var toXml = adjustAnchorPoint(toMatch[1], -QR_INSET_EMU);
         var shapeId = 1000 + index;
-        var label = 'QR Code ' + (index + 1);
         return (
           '<xdr:twoCellAnchor editAs="oneCell">' +
-          '<xdr:from>' + fromXml + '</xdr:from>' +
-          '<xdr:to>' + toXml + '</xdr:to>' +
+          '<xdr:from>' +
+          fromMatch[1] +
+          '</xdr:from>' +
+          '<xdr:to>' +
+          toMatch[1] +
+          '</xdr:to>' +
           '<xdr:pic>' +
           '<xdr:nvPicPr>' +
-          '<xdr:cNvPr id="' + shapeId + '" name="' + label + '"/>' +
+          '<xdr:cNvPr id="' +
+          shapeId +
+          '" name="QR Code ' +
+          (index + 1) +
+          '"/>' +
           '<xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr>' +
           '</xdr:nvPicPr>' +
           '<xdr:blipFill>' +
-          '<a:blip r:embed="' + relId + '"/>' +
+          '<a:blip r:embed="' +
+          relId +
+          '"/>' +
           '<a:stretch><a:fillRect/></a:stretch>' +
           '</xdr:blipFill>' +
           '<xdr:spPr>' +
-          '<a:xfrm><a:off x="' + offX + '" y="' + offY + '"/><a:ext cx="' + extCx + '" cy="' + extCy + '"/></a:xfrm>' +
+          '<a:xfrm><a:off x="' +
+          offX +
+          '" y="' +
+          offY +
+          '"/><a:ext cx="' +
+          extCx +
+          '" cy="' +
+          extCy +
+          '"/></a:xfrm>' +
           '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>' +
           '</xdr:spPr>' +
           '</xdr:pic>' +
@@ -220,247 +337,291 @@
     return xml.replace('</xdr:wsDr>', pics + '</xdr:wsDr>');
   }
 
-  function ensurePngContentType(contentTypesXml) {
-    if (/Extension="png"/i.test(contentTypesXml)) return contentTypesXml;
-    return contentTypesXml.replace(
-      '</Types>',
-      '<Default Extension="png" ContentType="image/png"/></Types>'
-    );
-  }
+  // ---- 合併成單一活頁簿 ----
 
-  function removeCalcChain(contentTypesXml, workbookRelsXml) {
-    var ct = contentTypesXml.replace(
-      /<Override PartName="\/xl\/calcChain\.xml"[^>]*\/>/g,
-      ''
-    );
-    var rels = workbookRelsXml.replace(
-      /<Relationship\b[^>]*Target="calcChain\.xml"[^>]*\/>/g,
-      ''
-    );
-    return { contentTypesXml: ct, workbookRelsXml: rels };
-  }
-
-  function removeSheetFromWorkbook(parts, layout, keepName) {
-    var sheets = layout.sheets;
-    var names = Object.keys(sheets);
-    if (names.length < 2) return parts;
-    var removedName = names.filter(function (n) {
-      return n !== keepName;
-    })[0];
-    if (!removedName) return parts;
-    var removed = sheets[removedName];
-    var removedTemplateName = removed.templateSheetName;
-
-    var workbookXml = parts.workbookXml;
-    var sheetTagPattern = new RegExp(
-      '<sheet\\b[^>]*name="' + removedTemplateName + '"[^>]*\\/>'
-    );
-    var tagMatch = workbookXml.match(sheetTagPattern);
-    var removedRelId = tagMatch ? (tagMatch[0].match(/r:id="([^"]+)"/) || [])[1] : null;
-    workbookXml = workbookXml.replace(sheetTagPattern, '');
-
-    var workbookRelsXml = parts.workbookRelsXml;
-    if (removedRelId) {
-      var relPattern = new RegExp(
-        '<Relationship\\b[^>]*Id="' + removedRelId + '"[^>]*\\/>'
-      );
-      workbookRelsXml = workbookRelsXml.replace(relPattern, '');
-    }
-
-    var contentTypesXml = parts.contentTypesXml;
-    contentTypesXml = contentTypesXml.replace(
-      new RegExp(
-        '<Override PartName="/' + removed.sheetFile.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '"[^>]*\\/>'
-      ),
-      ''
-    );
-    if (removed.drawingFile) {
-      contentTypesXml = contentTypesXml.replace(
-        new RegExp(
-          '<Override PartName="/' + removed.drawingFile.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '"[^>]*\\/>'
-        ),
-        ''
-      );
-    }
-
-    // definedNames：刪掉指向被移除工作表的項目，並把 localSheetId 重編為 0
-    var namesXml = workbookXml;
-    var definedPattern = /<definedName\b[^>]*>[^<]*<\/definedName>/g;
-    namesXml = namesXml.replace(definedPattern, function (block) {
-      var textMatch = block.match(/>([^<]*)<\/definedName>/);
-      var content = textMatch ? textMatch[1] : '';
-      if (content.indexOf(removedTemplateName + '!') !== -1) return '';
-      return block.replace(/localSheetId="\d+"/, 'localSheetId="0"');
-    });
-    workbookXml = namesXml;
-
-    return {
-      workbookXml: workbookXml,
-      workbookRelsXml: workbookRelsXml,
-      contentTypesXml: contentTypesXml,
-      removeFiles: [
-        removed.sheetFile,
-        removed.sheetRelsFile,
-      ].concat(removed.drawingFile ? [removed.drawingFile] : []),
-    };
-  }
-
-  function renameSheetInWorkbook(parts, oldName, newName) {
-    if (oldName === newName) return parts;
-    var workbookXml = parts.workbookXml
-      .replace(
-        new RegExp('<sheet\\b([^>]*)name="' + oldName + '"'),
-        '<sheet$1name="' + newName + '"'
-      )
-      .replace(new RegExp(oldName + '!', 'g'), newName + '!');
-    var appXml = parts.appXml;
-    if (appXml != null) {
-      appXml = appXml
-        .replace(
-          new RegExp('<vt:lpstr>' + oldName + '</vt:lpstr>', 'g'),
-          '<vt:lpstr>' + newName + '</vt:lpstr>'
-        )
-        .replace(
-          new RegExp(oldName + '!Print_Area', 'g'),
-          newName + '!Print_Area'
-        );
-    }
-    return {
-      workbookXml: workbookXml,
-      appXml: appXml,
-    };
-  }
-
-  function buildWorkbookBytes(opts) {
+  async function buildWorkbookBytes(opts) {
     opts = opts || {};
     var JSZipImpl = opts.JSZipImpl || (typeof JSZip !== 'undefined' ? JSZip : null);
-    if (!JSZipImpl) return Promise.reject(new Error('JSZip 未載入'));
-    var templateKey = opts.templateKey;
-    var layout = LAYOUTS[templateKey];
-    if (!layout) return Promise.reject(new Error('未知的範本：' + templateKey));
+    if (!JSZipImpl) throw new Error('JSZip 未載入');
+    var templates = opts.templates || {};
     var sheets = opts.sheets || [];
-    if (!sheets.length) return Promise.reject(new Error('沒有要產出的工作表'));
-    for (var i = 0; i < sheets.length; i++) {
-      if (!layout.sheets[sheets[i].sheetName]) {
-        return Promise.reject(new Error('範本沒有工作表：' + sheets[i].sheetName));
-      }
-    }
-    if (!opts.templateBytes) return Promise.reject(new Error('缺少範本檔案'));
+    if (!sheets.length) throw new Error('沒有要產出的工作表');
 
-    return JSZipImpl.loadAsync(opts.templateBytes).then(function (zip) {
-      return Promise.all([
-        readText(zip, '[Content_Types].xml'),
-        readText(zip, 'xl/workbook.xml'),
-        readText(zip, 'xl/_rels/workbook.xml.rels'),
-        zip.file('docProps/app.xml')
-          ? readText(zip, 'docProps/app.xml')
-          : Promise.resolve(null),
-      ]).then(function (texts) {
-        return patchLoadedZip(zip, texts);
-      });
+    var templateKeys = [];
+    sheets.forEach(function (sheet) {
+      if (!templates[sheet.templateKey]) {
+        throw new Error('缺少範本：' + sheet.templateKey);
+      }
+      if (templateKeys.indexOf(sheet.templateKey) === -1) {
+        templateKeys.push(sheet.templateKey);
+      }
     });
 
-    function patchLoadedZip(zip, texts) {
-      var contentTypesXml = texts[0];
-      var workbookXml = texts[1];
-      var workbookRelsXml = texts[2];
-      var appXml = texts[3];
-
-      var parts = {
-        contentTypesXml: contentTypesXml,
-        workbookXml: workbookXml,
-        workbookRelsXml: workbookRelsXml,
-        appXml: appXml,
-      };
-
-      var templateNames = Object.keys(layout.sheets);
-      var removeFiles = [];
-
-      if (templateNames.length > sheets.length) {
-        var keptName = sheets[0].sheetName;
-        var removedResult = removeSheetFromWorkbook(parts, layout, keptName);
-        parts.workbookXml = removedResult.workbookXml;
-        parts.workbookRelsXml = removedResult.workbookRelsXml;
-        parts.contentTypesXml = removedResult.contentTypesXml;
-        removeFiles = removeFiles.concat(removedResult.removeFiles || []);
-        var noCalcChain = removeCalcChain(parts.contentTypesXml, parts.workbookRelsXml);
-        parts.contentTypesXml = noCalcChain.contentTypesXml;
-        parts.workbookRelsXml = noCalcChain.workbookRelsXml;
-        removeFiles.push('xl/calcChain.xml');
-      }
-
-      // 重新命名工作表（依輸入點位／系統命名）
-      sheets.forEach(function (sheet) {
-        var info = layout.sheets[sheet.sheetName];
-        var renamed = renameSheetInWorkbook(parts, info.templateSheetName, sheet.sheetName);
-        parts.workbookXml = renamed.workbookXml;
-        if (renamed.appXml != null) parts.appXml = renamed.appXml;
-      });
-
-      if (layout.qr) {
-        parts.contentTypesXml = ensurePngContentType(parts.contentTypesXml);
-      }
-      parts.workbookXml = parts.workbookXml.replace(
-        /<calcPr\b([^>]*)\/>/,
-        function (m, attrs) {
-          if (/fullCalcOnLoad=/.test(attrs)) return m;
-          return '<calcPr' + attrs + ' fullCalcOnLoad="1"/>';
-        }
-      );
-
-      zip.file('[Content_Types].xml', parts.contentTypesXml);
-      zip.file('xl/workbook.xml', parts.workbookXml);
-      zip.file('xl/_rels/workbook.xml.rels', parts.workbookRelsXml);
-      if (parts.appXml != null) zip.file('docProps/app.xml', parts.appXml);
-
-      removeFiles.forEach(function (filePath) {
-        zip.remove(filePath);
-      });
-
-      var pending = [];
-      sheets.forEach(function (sheet, idx) {
-        var info = layout.sheets[sheet.sheetName];
-        var machineCode = sheet.machineCode != null ? sheet.machineCode : opts.machineCode || '';
-        var takeoff = sheet.takeoff || '';
-        var relId = 'rId1';
-        var mediaPath = null;
-
-        if (layout.qr) {
-          if (!sheet.qrPngBase64) {
-            throw new Error('缺少 QR 圖：' + sheet.sheetName);
-          }
-          var imageIndex = idx + 1;
-          mediaPath = 'xl/media/image' + imageIndex + '.png';
-          zip.file(mediaPath, sheet.qrPngBase64, { base64: true });
-          var drawingRelsPath =
-            'xl/drawings/_rels/' + info.drawingFile.split('/').pop() + '.rels';
-          var drawingRelsXml =
-            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
-            '<Relationships xmlns="' + RELS_NS + '">' +
-            '<Relationship Id="' + relId + '" Type="' + DRAWING_RELS_TYPE + '" Target="../media/image' + imageIndex + '.png"/>' +
-            '</Relationships>';
-          zip.file(drawingRelsPath, drawingRelsXml);
-        }
-
-        var readList = [readText(zip, info.sheetFile)];
-        if (layout.qr) readList.push(readText(zip, info.drawingFile));
-
-        pending.push(
-          Promise.all(readList).then(function (files) {
-            var sheetXml = patchSheetXml(files[0], machineCode, takeoff);
-            zip.file(info.sheetFile, sheetXml);
-            if (layout.qr) {
-              var drawingXml = addQrToDrawing(files[1], relId);
-              zip.file(info.drawingFile, drawingXml);
-            }
-          })
-        );
-      });
-
-      return Promise.all(pending).then(function () {
-        return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
-      });
+    var loaded = {};
+    for (var t = 0; t < templateKeys.length; t++) {
+      var key = templateKeys[t];
+      var zip = await JSZipImpl.loadAsync(templates[key]);
+      var stylesXml = await readText(zip, 'xl/styles.xml');
+      var sstXml = zip.file('xl/sharedStrings.xml')
+        ? await readText(zip, 'xl/sharedStrings.xml')
+        : '';
+      loaded[key] = { zip: zip, stylesXml: stylesXml, sst: parseSharedStrings(sstXml) };
     }
+
+    var stylesByKey = {};
+    templateKeys.forEach(function (k) {
+      stylesByKey[k] = { xml: loaded[k].stylesXml };
+    });
+    var merged = buildMergedStyles(stylesByKey);
+
+    var out = new JSZipImpl();
+    var baseZip = loaded[templateKeys[0]].zip;
+    var staticPaths = ['_rels/.rels', 'docProps/core.xml', 'xl/theme/theme1.xml'];
+    for (var p = 0; p < staticPaths.length; p++) {
+      if (baseZip.file(staticPaths[p])) {
+        out.file(staticPaths[p], await baseZip.file(staticPaths[p]).async('uint8array'));
+      }
+    }
+    out.file('xl/styles.xml', merged.stylesXml);
+
+    var contentOverrides = [
+      '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>',
+      '<Override PartName="/xl/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>',
+      '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>',
+      '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>',
+      '<Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>',
+    ];
+    var workbookSheets = [];
+    var definedNames = [];
+    var workbookRels = [];
+    var hasPng = false;
+    var printerCounter = 0;
+    var drawingCounter = 0;
+    var imageCounter = 0;
+
+    for (var i = 0; i < sheets.length; i++) {
+      var sheet = sheets[i];
+      var tpl = loaded[sheet.templateKey];
+      var templateMap = TEMPLATE_SHEETS[sheet.templateKey] || {};
+      var srcSheetPath = templateMap[sheet.templateSheetName];
+      if (!srcSheetPath) {
+        throw new Error(
+          '範本沒有工作表：' + sheet.templateKey + '/' + sheet.templateSheetName
+        );
+      }
+      var sheetNumber = i + 1;
+      var outSheetPath = 'xl/worksheets/sheet' + sheetNumber + '.xml';
+      var sheetXml = await readText(tpl.zip, srcSheetPath);
+      sheetXml = convertSharedStringsToInline(sheetXml, tpl.sst);
+
+      var machineCode =
+        sheet.machineCode != null ? sheet.machineCode : opts.machineCode || '';
+      var takeoff = sheet.takeoff || '';
+      sheetXml = patchSheetContent(sheetXml, machineCode, takeoff);
+      sheetXml = remapStylesInSheet(sheetXml, merged.xfMaps[sheet.templateKey]);
+
+      var srcRelsPath =
+        'xl/worksheets/_rels/' + srcSheetPath.split('/').pop() + '.rels';
+      var srcRels = tpl.zip.file(srcRelsPath)
+        ? parseRels(await readText(tpl.zip, srcRelsPath))
+        : [];
+      var newRels = [];
+      var hasSrcDrawing = false;
+
+      for (var r = 0; r < srcRels.length; r++) {
+        var rel = srcRels[r];
+        if (/\/printerSettings$/.test(rel.type)) {
+          printerCounter++;
+          var binPath = resolvePath('xl/worksheets', rel.target);
+          var bin = await tpl.zip.file(binPath).async('uint8array');
+          var outBin = 'xl/printerSettings/printerSettings' + printerCounter + '.bin';
+          out.file(outBin, bin);
+          newRels.push({
+            id: rel.id,
+            type: rel.type,
+            target: '../printerSettings/printerSettings' + printerCounter + '.bin',
+          });
+        } else if (/\/drawing$/.test(rel.type)) {
+          hasSrcDrawing = true;
+          if (!sheet.needsQr) continue;
+          if (!sheet.qrPngBase64) {
+            throw new Error('缺少 QR 圖：' + (sheet.sheetName || ''));
+          }
+          drawingCounter++;
+          imageCounter++;
+          var drawingPath = 'xl/drawings/drawing' + drawingCounter + '.xml';
+          var srcDrawingPath = resolvePath('xl/worksheets', rel.target);
+          var drawingXml = await readText(tpl.zip, srcDrawingPath);
+          out.file(drawingPath, addQrToDrawing(drawingXml, 'rId1'));
+
+          var mediaPath = 'xl/media/image' + imageCounter + '.png';
+          out.file(mediaPath, sheet.qrPngBase64, { base64: true });
+          out.file(
+            'xl/drawings/_rels/drawing' + drawingCounter + '.xml.rels',
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
+              '<Relationships xmlns="' +
+              RELS_NS +
+              '"><Relationship Id="rId1" Type="' +
+              DRAWING_RELS_TYPE +
+              '" Target="../media/image' +
+              imageCounter +
+              '.png"/></Relationships>'
+          );
+          contentOverrides.push(
+            '<Override PartName="/' +
+              drawingPath +
+              '" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>'
+          );
+          newRels.push({
+            id: rel.id,
+            type: rel.type,
+            target: '../drawings/drawing' + drawingCounter + '.xml',
+          });
+          hasPng = true;
+        }
+      }
+
+      if (sheet.needsQr && !hasSrcDrawing) {
+        throw new Error('範本缺少繪圖物件，無法嵌入 QR：' + sheet.templateKey);
+      }
+
+      out.file(outSheetPath, sheetXml);
+      if (newRels.length) {
+        out.file(
+          'xl/worksheets/_rels/sheet' + sheetNumber + '.xml.rels',
+          '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
+            '<Relationships xmlns="' +
+            RELS_NS +
+            '">' +
+            newRels
+              .map(function (nrel) {
+                return (
+                  '<Relationship Id="' +
+                  nrel.id +
+                  '" Type="' +
+                  nrel.type +
+                  '" Target="' +
+                  nrel.target +
+                  '"/>'
+                );
+              })
+              .join('') +
+            '</Relationships>'
+        );
+      }
+
+      contentOverrides.push(
+        '<Override PartName="/' +
+          outSheetPath +
+          '" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+      );
+      workbookRels.push({
+        id: 'rId' + sheetNumber,
+        type: OFFICE_REL + '/worksheet',
+        target: 'worksheets/sheet' + sheetNumber + '.xml',
+      });
+      workbookSheets.push(
+        '<sheet name="' +
+          escapeXml(sheet.sheetName) +
+          '" sheetId="' +
+          sheetNumber +
+          '" r:id="rId' +
+          sheetNumber +
+          '"/>'
+      );
+      var quotedSheet = "'" + String(sheet.sheetName).replace(/'/g, "''") + "'";
+      definedNames.push(
+        '<definedName name="_xlnm.Print_Area" localSheetId="' +
+          i +
+          '">' +
+          escapeXml(quotedSheet) +
+          '!$A$1:$F$70</definedName>'
+      );
+      definedNames.push(
+        '<definedName name="_xlnm._FilterDatabase" localSheetId="' +
+          i +
+          '" hidden="1">' +
+          escapeXml(quotedSheet) +
+          '!$B$2:$E$21</definedName>'
+      );
+    }
+
+    workbookRels.push({
+      id: 'rId' + (sheets.length + 1),
+      type: OFFICE_REL + '/styles',
+      target: 'styles.xml',
+    });
+    workbookRels.push({
+      id: 'rId' + (sheets.length + 2),
+      type: OFFICE_REL + '/theme',
+      target: 'theme/theme1.xml',
+    });
+
+    out.file(
+      'xl/workbook.xml',
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
+        '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="' +
+        R_NS +
+        '"><workbookPr defaultThemeVersion="124226"/><bookViews><workbookView xWindow="240" yWindow="270" windowWidth="21645" windowHeight="14565"/></bookViews><sheets>' +
+        workbookSheets.join('') +
+        '</sheets><definedNames>' +
+        definedNames.join('') +
+        '</definedNames><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>'
+    );
+
+    out.file(
+      'xl/_rels/workbook.xml.rels',
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
+        '<Relationships xmlns="' +
+        RELS_NS +
+        '">' +
+        workbookRels
+          .map(function (wrel) {
+            return (
+              '<Relationship Id="' +
+              wrel.id +
+              '" Type="' +
+              wrel.type +
+              '" Target="' +
+              wrel.target +
+              '"/>'
+            );
+          })
+          .join('') +
+        '</Relationships>'
+    );
+
+    out.file(
+      '[Content_Types].xml',
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
+        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+        '<Default Extension="bin" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.printerSettings"/>' +
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+        '<Default Extension="xml" ContentType="application/xml"/>' +
+        (hasPng
+          ? '<Default Extension="png" ContentType="image/png"/>'
+          : '') +
+        contentOverrides.join('') +
+        '</Types>'
+    );
+
+    out.file(
+      'docProps/app.xml',
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
+        '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"><Application>Microsoft Excel</Application><DocSecurity>0</DocSecurity><ScaleCrop>false</ScaleCrop><HeadingPairs><vt:vector size="2" baseType="variant"><vt:variant><vt:lpstr>Worksheets</vt:lpstr></vt:variant><vt:variant><vt:i4>' +
+        sheets.length +
+        '</vt:i4></vt:variant></vt:vector></HeadingPairs><TitlesOfParts><vt:vector size="' +
+        sheets.length +
+        '" baseType="lpstr">' +
+        sheets
+          .map(function (sheet) {
+            return '<vt:lpstr>' + escapeXml(sheet.sheetName) + '</vt:lpstr>';
+          })
+          .join('') +
+        '</vt:vector></TitlesOfParts><LinksUpToDate>false</LinksUpToDate><SharedDoc>false</SharedDoc><HyperlinksChanged>false</HyperlinksChanged><AppVersion>16.0300</AppVersion></Properties>'
+    );
+
+    return out.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
   }
 
   var templateCache = {};
@@ -485,15 +646,27 @@
 
   function buildFile(opts) {
     opts = opts || {};
-    var source = opts.templateBytes
-      ? Promise.resolve(opts.templateBytes)
-      : loadTemplate(opts.templateKey);
-    return source.then(function (bytes) {
+    var sheets = opts.sheets || [];
+    var keys = [];
+    sheets.forEach(function (sheet) {
+      if (keys.indexOf(sheet.templateKey) === -1) keys.push(sheet.templateKey);
+    });
+    return Promise.all(
+      keys.map(function (key) {
+        if (opts.templates && opts.templates[key]) {
+          return Promise.resolve(opts.templates[key]);
+        }
+        return loadTemplate(key);
+      })
+    ).then(function (list) {
+      var templates = {};
+      keys.forEach(function (key, index) {
+        templates[key] = list[index];
+      });
       return buildWorkbookBytes({
         JSZipImpl: opts.JSZipImpl,
-        templateBytes: bytes,
-        templateKey: opts.templateKey,
-        sheets: opts.sheets,
+        templates: templates,
+        sheets: sheets,
       });
     });
   }
