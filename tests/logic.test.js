@@ -642,7 +642,7 @@ describe('buildExcelJobs 版面對所有點位全域套用', () => {
     });
     expect(jobs.map((j) => j.fileName)).toEqual([
       'Glycol-AVZHLM0100-PV.xlsx',
-      'AVZHLM0100-PCW.xlsx',
+      'Glycol-AVZHLM0100-PCW.xlsx',
       'Glycol-AVZHLM0100-JW.xlsx',
     ]);
     expect(jobs[0].sheets[0]).toMatchObject({

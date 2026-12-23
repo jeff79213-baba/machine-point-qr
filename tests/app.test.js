@@ -234,7 +234,7 @@ describe('機台點位 QR 產生器頁面', () => {
       const escaped = asset.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       expect(indexHtml).toMatch(new RegExp(escaped + '\\?v='));
     });
-    expect(indexHtml).toContain('版本 20261223k');
+    expect(indexHtml).toContain('版本 20261223l');
   });
 
   it('兩行相同 PCW 點位：下載檔名自動加上 (1)', () => {

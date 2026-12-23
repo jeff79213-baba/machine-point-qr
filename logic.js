@@ -145,9 +145,7 @@
     function getGroup(kind) {
       if (!groups[kind]) {
         var filePrefix =
-          layout === 'glycol' && (kind === 'PV' || kind === 'JW')
-            ? 'Glycol-'
-            : '';
+          layout === 'glycol' && kind !== 'GCW' ? 'Glycol-' : '';
         groups[kind] = {
           kind: kind,
           machineCode: machineCode,

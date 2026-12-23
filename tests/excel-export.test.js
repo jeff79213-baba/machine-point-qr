@@ -527,7 +527,7 @@ describe('Excel 匯出：置中版 / Glycol 版 標題覆寫（PV、JW 單張；
     });
     expect(jobs.map((j) => j.fileName)).toEqual([
       'Glycol-AVZHLM0100-PV.xlsx',
-      'AVZHLM0100-PCW.xlsx',
+      'Glycol-AVZHLM0100-PCW.xlsx',
       'Glycol-AVZHLM0100-JW.xlsx',
     ]);
 
