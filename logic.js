@@ -44,13 +44,15 @@
     return /(?:^|[^A-Z])GCW(?![A-Z])/.test(line);
   }
 
-  // 原版 / QR 版：需含 PV / PCW / JW（前綴不限）
-  // 置中版：只接受 PCW 點位；Glycol 版：只接受 GCW 點位
+  function hasAnyKeyword(line) {
+    return hasSystemKeyword(line) || hasGcwKeyword(line);
+  }
+
+  // 前綴不限，只要格式裡看得到 PV / PCW / GCW / JW 就處理；
+  // 各版面各自套用對應的系統（置中版套 PCW、Glycol 版套 GCW，其餘照原版）
   function findInvalidPoints(text, layout) {
     return normalizeLines(text).filter(function (line) {
-      if (layout === 'glycol') return !hasGcwKeyword(line);
-      if (layout === 'center') return !/PCW/.test(line);
-      return !hasSystemKeyword(line);
+      return !hasAnyKeyword(line);
     });
   }
 
@@ -177,7 +179,16 @@
     }
 
     normalizeLines(opts.pointsText).forEach(function (line) {
-      if (layout === 'center') {
+      // GCW 點位一律使用 Glycol 版（Glycol-S / Glycol-R，點位文字不變）
+      if (hasGcwKeyword(line)) {
+        var glycolGroup = getGroup('GCW');
+        addSheet(glycolGroup, 'GCW-S', 'glycol', 'GCW-S', line, false);
+        addSheet(glycolGroup, 'GCW-R', 'glycol', 'GCW-R', line, false);
+        return;
+      }
+
+      // 置中版：只把 PCW 點位改成置中版；PV / JW 照原版處理
+      if (layout === 'center' && /PCW/.test(line)) {
         var centerGroup = getGroup('PCW');
         if (line.indexOf('PCWS') !== -1) {
           addSheet(centerGroup, 'PCW-S', 'center', 'PCW-S', line, false);
@@ -191,17 +202,13 @@
         return;
       }
 
-      if (layout === 'glycol') {
-        var glycolGroup = getGroup('GCW');
-        addSheet(glycolGroup, 'GCW-S', 'glycol', 'GCW-S', line, false);
-        addSheet(glycolGroup, 'GCW-R', 'glycol', 'GCW-R', line, false);
-        return;
-      }
-
       var isA3 = line.indexOf('A3') === 0;
       var useA3Template = layout === 'qr' || isA3;
       var prefix = useA3Template ? '' : 'a1';
-      var withQr = needQr && (layout === 'qr' || isA3);
+      var withQr =
+        needQr &&
+        (layout === 'auto' || layout === 'qr') &&
+        (layout === 'qr' || isA3);
 
       if (/PCW(?![SR])/.test(line)) {
         var pcwGroup = getGroup('PCW');

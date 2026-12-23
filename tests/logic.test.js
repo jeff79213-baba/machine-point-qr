@@ -449,17 +449,19 @@ describe('detectSystem / findInvalidPoints 新關鍵字', () => {
     expect(L.detectSystem('MTB-GCW-L30-10-1-06')).toBe('GCW');
   });
 
-  it('置中版只接受 PCW；Glycol 版只接受 GCW；原版不吃 GCW', () => {
-    expect(L.findInvalidPoints('A3-2-PV(S)\nP-PCW(W)-L1-G-22', 'center')).toEqual([
-      'A3-2-PV(S)',
-    ]);
-    expect(L.findInvalidPoints('P-PCW(W)-L1-G-22', 'center')).toEqual([]);
-    expect(L.findInvalidPoints('P-PCW(W)-L1-G-22', 'glycol')).toEqual([
-      'P-PCW(W)-L1-G-22',
-    ]);
-    expect(L.findInvalidPoints('MTB-GCW-L30-10-1-06', 'glycol')).toEqual([]);
-    expect(L.findInvalidPoints('MTB-GCW-L30-10-1-06', 'auto')).toEqual([
+  it('各版面都接受 PV / PCW / GCW / JW 混合輸入，只有完全看不懂的行才違規', () => {
+    const mixed = [
+      'A3-1-PV(N)-L40-s-03-04',
+      'A3-1-PCW(N)-L40-t-02-06',
+      'A3-1-JW(N)-L40-s-03-02',
       'MTB-GCW-L30-10-1-06',
+    ].join('\n');
+    ['auto', 'qr', 'center', 'glycol'].forEach((layout) => {
+      expect(L.findInvalidPoints(mixed, layout)).toEqual([]);
+    });
+    expect(L.findInvalidPoints('XYZ-123\nhello', 'center')).toEqual([
+      'XYZ-123',
+      'hello',
     ]);
     expect(
       L.findInvalidPoints(
@@ -560,5 +562,93 @@ describe('buildExcelJobs 版面與 QR 選項', () => {
     expect(
       jobs[0].sheets.every((s) => s.templateKey === 'glycol' && !s.needsQr)
     ).toBe(true);
+  });
+});
+
+describe('buildExcelJobs 混合輸入（置中版 / Glycol 版）', () => {
+  const points = [
+    'A3-1-PV(N)-L40-s-03-04',
+    'A3-1-PCW(N)-L40-t-02-06',
+    'A3-1-PCW(N)-L40-s-03-04',
+    'A3-1-JW(N)-L40-s-03-02',
+  ].join('\n');
+
+  it('置中版：PCW 走置中版（點位不變），PV / JW 照原版，全部不嵌 QR', () => {
+    const jobs = L.buildExcelJobs({
+      machineCode: 'AVZHLM0100',
+      pointsText: points,
+      layout: 'center',
+      needQr: true,
+    });
+    expect(jobs.map((j) => j.fileName)).toEqual([
+      'AVZHLM0100-PV.xlsx',
+      'AVZHLM0100-PCW.xlsx',
+      'AVZHLM0100-JW.xlsx',
+    ]);
+    expect(jobs[0].sheets[0].templateKey).toBe('pv');
+    expect(jobs[0].sheets[0].needsQr).toBe(false);
+    expect(jobs[1].sheets.map((s) => s.sheetName)).toEqual([
+      'PCW-S',
+      'PCW-R',
+      'PCW-S(1)',
+      'PCW-R(1)',
+    ]);
+    expect(jobs[1].sheets.map((s) => s.templateKey)).toEqual([
+      'center',
+      'center',
+      'center',
+      'center',
+    ]);
+    expect(jobs[1].sheets.map((s) => s.takeoff)).toEqual([
+      'A3-1-PCW(N)-L40-t-02-06',
+      'A3-1-PCW(N)-L40-t-02-06',
+      'A3-1-PCW(N)-L40-s-03-04',
+      'A3-1-PCW(N)-L40-s-03-04',
+    ]);
+    expect(jobs[2].sheets[0].templateKey).toBe('jw');
+    expect(jobs.every((j) => j.sheets.every((s) => s.needsQr === false))).toBe(
+      true
+    );
+  });
+
+  it('Glycol 版：沒有 GCW 也能處理 PV / PCW / JW 原版；有 GCW 時加一個 GCW 檔（Glycol-S/R）', () => {
+    const jobs = L.buildExcelJobs({
+      machineCode: 'AVZHLM0100',
+      pointsText: points,
+      layout: 'glycol',
+      needQr: true,
+    });
+    expect(jobs.map((j) => j.fileName)).toEqual([
+      'AVZHLM0100-PV.xlsx',
+      'AVZHLM0100-PCW.xlsx',
+      'AVZHLM0100-JW.xlsx',
+    ]);
+    expect(jobs[1].sheets.map((s) => s.sheetName)).toEqual([
+      'PCW-S',
+      'PCW-R',
+      'PCW-S(1)',
+      'PCW-R(1)',
+    ]);
+    expect(jobs.every((j) => j.sheets.every((s) => s.needsQr === false))).toBe(
+      true
+    );
+
+    const mixed = L.buildExcelJobs({
+      machineCode: 'AX5613-0833',
+      pointsText: ['A3-1-PV(N)-L40-s-03-04', 'MTB-GCW-L30-10-1-06'].join('\n'),
+      layout: 'glycol',
+      needQr: true,
+    });
+    expect(mixed.map((j) => j.fileName)).toEqual([
+      'AX5613-0833-PV.xlsx',
+      'AX5613-0833-GCW.xlsx',
+    ]);
+    const gcw = mixed[1];
+    expect(gcw.sheets.map((s) => s.sheetName)).toEqual(['GCW-S', 'GCW-R']);
+    expect(gcw.sheets.map((s) => s.templateKey)).toEqual(['glycol', 'glycol']);
+    expect(gcw.sheets.map((s) => s.takeoff)).toEqual([
+      'MTB-GCW-L30-10-1-06',
+      'MTB-GCW-L30-10-1-06',
+    ]);
   });
 });

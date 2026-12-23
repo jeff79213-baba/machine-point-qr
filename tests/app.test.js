@@ -234,7 +234,7 @@ describe('機台點位 QR 產生器頁面', () => {
       const escaped = asset.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       expect(indexHtml).toMatch(new RegExp(escaped + '\\?v='));
     });
-    expect(indexHtml).toContain('版本 20261223h');
+    expect(indexHtml).toContain('版本 20261223i');
   });
 
   it('兩行相同 PCW 點位：下載檔名自動加上 (1)', () => {
@@ -466,27 +466,81 @@ describe('機台點位 QR 產生器頁面', () => {
     clickSpy.mockRestore();
   });
 
-  it('置中版遇到非 PCW 會警告；Glycol 版只接受 GCW 並產出 GCW-S / GCW-R', async () => {
+  it('置中版：混合 PV / PCW / JW 也能用，PCW 走置中版、PV / JW 照原版', async () => {
     document.querySelector('#layout-picker [data-layout="center"]').click();
-    $('#machine-code').value = 'D14LLJOPMD';
-    $('#points-input').value = 'A3-2-PV(S)-L20-f-14-04';
+    $('#machine-code').value = 'AVZHLM0100';
+    $('#points-input').value = [
+      'A3-1-PV(N)-L40-s-03-04',
+      'A3-1-PCW(N)-L40-t-02-06',
+      'A3-1-PCW(N)-L40-s-03-04',
+      'A3-1-JW(N)-L40-s-03-02',
+    ].join('\n');
     clickGenerate();
-    expect($('#error-box').classList.contains('hidden')).toBe(false);
-    expect($('#error-box').textContent).toContain('PCW');
 
-    document.querySelector('#layout-picker [data-layout="glycol"]').click();
-    $('#machine-code').value = 'AX5613-0833';
-    $('#points-input').value = 'MTB-GCW-L30-10-1-06';
-    clickGenerate();
     expect($('#error-box').classList.contains('hidden')).toBe(true);
     expect(document.querySelectorAll('#results .qr-card')).toHaveLength(0);
     expect(renderStub).not.toHaveBeenCalled();
-    expect(excelFiles()).toEqual(['AX5613-0833-GCW.xlsx']);
+    expect(excelFiles()).toEqual([
+      'AVZHLM0100-PV.xlsx',
+      'AVZHLM0100-PCW.xlsx',
+      'AVZHLM0100-JW.xlsx',
+    ]);
 
     const clickSpy = vi
       .spyOn(window.HTMLAnchorElement.prototype, 'click')
       .mockImplementation(() => {});
-    document.querySelector('#excel-list .btn-excel').click();
+    const buttons = document.querySelectorAll('#excel-list .btn-excel');
+    buttons[1].click();
+    await vi.waitFor(() => expect(excelBuildStub).toHaveBeenCalledTimes(1));
+    const arg = excelBuildStub.mock.calls[0][0];
+    expect(arg.sheets.map((s) => s.sheetName)).toEqual([
+      'PCW-S',
+      'PCW-R',
+      'PCW-S(1)',
+      'PCW-R(1)',
+    ]);
+    expect(arg.sheets.map((s) => s.templateKey)).toEqual([
+      'center',
+      'center',
+      'center',
+      'center',
+    ]);
+    expect(arg.sheets.map((s) => s.takeoff)).toEqual([
+      'A3-1-PCW(N)-L40-t-02-06',
+      'A3-1-PCW(N)-L40-t-02-06',
+      'A3-1-PCW(N)-L40-s-03-04',
+      'A3-1-PCW(N)-L40-s-03-04',
+    ]);
+    expect(
+      arg.sheets.every((s) => s.needsQr === false && s.qrPngBase64 === undefined)
+    ).toBe(true);
+    clickSpy.mockRestore();
+  });
+
+  it('Glycol 版：混合輸入可用；GCW 點位走 Glycol-S / Glycol-R，其他照原版', async () => {
+    document.querySelector('#layout-picker [data-layout="glycol"]').click();
+    $('#machine-code').value = 'AX5613-0833';
+    $('#points-input').value = [
+      'A3-1-PV(N)-L40-s-03-04',
+      'MTB-GCW-L30-10-1-06',
+      'A3-1-JW(N)-L40-s-03-02',
+    ].join('\n');
+    clickGenerate();
+
+    expect($('#error-box').classList.contains('hidden')).toBe(true);
+    expect(document.querySelectorAll('#results .qr-card')).toHaveLength(0);
+    expect(renderStub).not.toHaveBeenCalled();
+    expect(excelFiles()).toEqual([
+      'AX5613-0833-PV.xlsx',
+      'AX5613-0833-GCW.xlsx',
+      'AX5613-0833-JW.xlsx',
+    ]);
+
+    const clickSpy = vi
+      .spyOn(window.HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => {});
+    const buttons = document.querySelectorAll('#excel-list .btn-excel');
+    buttons[1].click();
     await vi.waitFor(() => expect(excelBuildStub).toHaveBeenCalledTimes(1));
     const arg = excelBuildStub.mock.calls[0][0];
     expect(arg.sheets.map((s) => s.templateKey)).toEqual(['glycol', 'glycol']);
@@ -496,11 +550,6 @@ describe('機台點位 QR 產生器頁面', () => {
       'MTB-GCW-L30-10-1-06',
     ]);
     clickSpy.mockRestore();
-
-    $('#points-input').value = 'A3-2-PV(S)-L20-f-14-04';
-    clickGenerate();
-    expect($('#error-box').classList.contains('hidden')).toBe(false);
-    expect($('#error-box').textContent).toContain('GCW');
   });
 
   it('QR 版：非 A3 前綴也用 A3 範本產生 QR；可選是否需要 QR 與是否加 FC / SI', async () => {

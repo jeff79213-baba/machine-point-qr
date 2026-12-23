@@ -307,13 +307,10 @@
       ? logic.findInvalidPoints(pointsText, layout)
       : logic.findNonA3(pointsText);
     if (invalid.length > 0) {
-      var invalidTitle =
-        layout === 'center'
-          ? '置中版只接受 PCW 點位，以下無法辨識：'
-          : layout === 'glycol'
-            ? 'Glycol 版只接受 GCW 點位，以下無法辨識：'
-            : '以下點位格式無法辨識（需包含 PV / PCW / JW；A3 開頭才會產生 QR Code）：';
-      showError(invalidTitle, invalid);
+      showError(
+        '以下點位格式無法辨識（需包含 PV / PCW / GCW / JW）：',
+        invalid
+      );
       return;
     }
 
@@ -347,14 +344,21 @@
       needQr: needQr,
       includeFcSi: includeFcSi,
     });
+    // QR 卡片只顯示 Excel 分頁裡真的有嵌 QR 的點位
     var cardItems = [];
-    if (needQr && (layout === 'qr' || layout === 'auto')) {
-      cardItems =
-        layout === 'qr'
-          ? items
-          : items.filter(function (item) {
-              return item.takeoff.indexOf('A3') === 0;
-            });
+    if (needQr) {
+      var pool = {};
+      items.forEach(function (item) {
+        if (!pool[item.takeoff]) pool[item.takeoff] = [];
+        pool[item.takeoff].push(item);
+      });
+      excelJobs.forEach(function (job) {
+        job.sheets.forEach(function (sheet) {
+          if (!sheet.needsQr || !sheet.qrText) return;
+          var list = pool[sheet.takeoff];
+          if (list && list.length) cardItems.push(list.shift());
+        });
+      });
     }
 
     hideError();
