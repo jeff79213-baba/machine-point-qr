@@ -37,20 +37,32 @@
   }
 
   function hasSystemKeyword(line) {
-    return /(?:^|[^A-Z])(?:PCW|JW|PV)(?![A-Z])/.test(line);
+    return /(?:^|[^A-Z])(?:PCWS|PCWR|PCW|JW|PV)(?![A-Z])/.test(line);
   }
 
-  // 點位前綴不限（A1 / A2 / A3 / R1…都可以），只要格式裡有 PV / PCW / JW 就套用
-  function findNonA3(text) {
+  function hasGcwKeyword(line) {
+    return /(?:^|[^A-Z])GCW(?![A-Z])/.test(line);
+  }
+
+  // 原版 / QR 版：需含 PV / PCW / JW（前綴不限）
+  // 置中版：只接受 PCW 點位；Glycol 版：只接受 GCW 點位
+  function findInvalidPoints(text, layout) {
     return normalizeLines(text).filter(function (line) {
+      if (layout === 'glycol') return !hasGcwKeyword(line);
+      if (layout === 'center') return !/PCW/.test(line);
       return !hasSystemKeyword(line);
     });
+  }
+
+  function findNonA3(text) {
+    return findInvalidPoints(text, 'auto');
   }
 
   function detectSystem(takeoff) {
     var value = String(takeoff == null ? '' : takeoff);
     if (value.indexOf('PCW') !== -1) return 'PCW';
     if (value.indexOf('JW') !== -1) return 'JW';
+    if (value.indexOf('GCW') !== -1) return 'GCW';
     return 'PV';
   }
 
@@ -60,13 +72,14 @@
     var takeoff = opts.takeoff == null ? '' : String(opts.takeoff);
     var fc = opts.fc == null ? '' : String(opts.fc);
     var si = opts.si == null ? '' : String(opts.si);
+    var includeFcSi = opts.includeFcSi !== false;
     var system = detectSystem(takeoff);
-    return (
+    var text =
       '機台碼 ' + machineCode + '\n' +
       '系統:' + system + '--\n' +
-      'Take-off: ' + takeoff + '\n' +
-      'FC:' + fc + ' SI:' + si
-    );
+      'Take-off: ' + takeoff;
+    if (includeFcSi) text += '\nFC:' + fc + ' SI:' + si;
+    return text;
   }
 
   function sanitizeFilename(name) {
@@ -95,13 +108,20 @@
     var machineCode = opts.machineCode == null ? '' : String(opts.machineCode);
     var fc = opts.fc == null ? '' : String(opts.fc);
     var si = opts.si == null ? '' : String(opts.si);
+    var includeFcSi = opts.includeFcSi !== false;
     var usedCounts = {};
     return expandPoints(opts.pointsText).map(function (takeoff) {
       var system = detectSystem(takeoff);
       return {
         takeoff: takeoff,
         system: system,
-        qrText: buildQrText({ machineCode: machineCode, takeoff: takeoff, fc: fc, si: si }),
+        qrText: buildQrText({
+          machineCode: machineCode,
+          takeoff: takeoff,
+          fc: fc,
+          si: si,
+          includeFcSi: includeFcSi,
+        }),
         fileName: buildFileName(machineCode, takeoff, system, usedCounts),
       };
     });
@@ -112,11 +132,14 @@
     var machineCode = opts.machineCode == null ? '' : String(opts.machineCode);
     var fc = opts.fc == null ? '' : String(opts.fc);
     var si = opts.si == null ? '' : String(opts.si);
+    var layout = opts.layout || 'auto';
+    var needQr = opts.needQr !== false;
+    var includeFcSi = opts.includeFcSi !== false;
     var safeMachine = sanitizeFilename(machineCode);
 
     var groupOrder = [];
     var groups = {};
-    var counters = { PV: 0, JW: 0, S: 0, R: 0 };
+    var counters = {};
 
     function getGroup(kind) {
       if (!groups[kind]) {
@@ -140,43 +163,72 @@
         templateSheetName: templateSheetName,
         takeoff: takeoff,
         system: detectSystem(takeoff),
-        needsQr: withQr,
+        needsQr: Boolean(withQr),
         qrText: withQr
-          ? buildQrText({ machineCode: machineCode, takeoff: takeoff, fc: fc, si: si })
+          ? buildQrText({
+              machineCode: machineCode,
+              takeoff: takeoff,
+              fc: fc,
+              si: si,
+              includeFcSi: includeFcSi,
+            })
           : null,
       });
     }
 
     normalizeLines(opts.pointsText).forEach(function (line) {
+      if (layout === 'center') {
+        var centerGroup = getGroup('PCW');
+        if (line.indexOf('PCWS') !== -1) {
+          addSheet(centerGroup, 'PCW-S', 'center', 'PCW-S', line, false);
+        } else if (line.indexOf('PCWR') !== -1) {
+          addSheet(centerGroup, 'PCW-R', 'center', 'PCW-R', line, false);
+        } else {
+          // 置中版：點位文字保持原樣，只分成 S / R 兩張
+          addSheet(centerGroup, 'PCW-S', 'center', 'PCW-S', line, false);
+          addSheet(centerGroup, 'PCW-R', 'center', 'PCW-R', line, false);
+        }
+        return;
+      }
+
+      if (layout === 'glycol') {
+        var glycolGroup = getGroup('GCW');
+        addSheet(glycolGroup, 'GCW-S', 'glycol', 'GCW-S', line, false);
+        addSheet(glycolGroup, 'GCW-R', 'glycol', 'GCW-R', line, false);
+        return;
+      }
+
       var isA3 = line.indexOf('A3') === 0;
-      var prefix = isA3 ? '' : 'a1';
+      var useA3Template = layout === 'qr' || isA3;
+      var prefix = useA3Template ? '' : 'a1';
+      var withQr = needQr && (layout === 'qr' || isA3);
 
       if (/PCW(?![SR])/.test(line)) {
         var pcwGroup = getGroup('PCW');
         addSheet(
           pcwGroup,
-          'S',
+          'PCW-S',
           prefix + 'pcw',
           'PCWS',
           line.replace(/PCW(?![SR])/g, 'PCWS'),
-          isA3
+          withQr
         );
         addSheet(
           pcwGroup,
-          'R',
+          'PCW-R',
           prefix + 'pcw',
           'PCWR',
           line.replace(/PCW(?![SR])/g, 'PCWR'),
-          isA3
+          withQr
         );
       } else if (line.indexOf('PCWS') !== -1) {
-        addSheet(getGroup('PCW'), 'S', prefix + 'pcw', 'PCWS', line, isA3);
+        addSheet(getGroup('PCW'), 'PCW-S', prefix + 'pcw', 'PCWS', line, withQr);
       } else if (line.indexOf('PCWR') !== -1) {
-        addSheet(getGroup('PCW'), 'R', prefix + 'pcw', 'PCWR', line, isA3);
+        addSheet(getGroup('PCW'), 'PCW-R', prefix + 'pcw', 'PCWR', line, withQr);
       } else if (line.indexOf('JW') !== -1) {
-        addSheet(getGroup('JW'), 'JW', prefix + 'jw', 'JW', line, isA3);
+        addSheet(getGroup('JW'), 'JW', prefix + 'jw', 'JW', line, withQr);
       } else {
-        addSheet(getGroup('PV'), 'PV', prefix + 'pv', 'PV', line, isA3);
+        addSheet(getGroup('PV'), 'PV', prefix + 'pv', 'PV', line, withQr);
       }
     });
 
@@ -188,6 +240,7 @@
   return {
     expandPoints: expandPoints,
     findNonA3: findNonA3,
+    findInvalidPoints: findInvalidPoints,
     detectSystem: detectSystem,
     buildQrText: buildQrText,
     sanitizeFilename: sanitizeFilename,

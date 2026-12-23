@@ -21,6 +21,36 @@
       PCWS: 'xl/worksheets/sheet1.xml',
       PCWR: 'xl/worksheets/sheet2.xml',
     },
+    center: {
+      'PCW-S': 'xl/worksheets/sheet1.xml',
+      'PCW-R': 'xl/worksheets/sheet2.xml',
+    },
+    glycol: {
+      'GCW-S': 'xl/worksheets/sheet1.xml',
+      'GCW-R': 'xl/worksheets/sheet2.xml',
+    },
+  };
+
+  // 各範本要填入「機台碼、點位」的位置與公式參照
+  var PATCH_SPECS = {
+    default: {
+      codeCells: ['B4', 'E4'],
+      pointCells: ['B5', 'E5'],
+      codeRefs: ['$B$4', '$E$4'],
+      pointRefs: ['$B$5', '$E$5'],
+    },
+    center: {
+      codeCells: ['B2', 'E2'],
+      pointCells: ['B5', 'E5'],
+      codeRefs: ['$B$2', '$E$2'],
+      pointRefs: ['$B$5', '$E$5'],
+    },
+    glycol: {
+      codeCells: ['B3', 'E3'],
+      pointCells: ['B5', 'E5'],
+      codeRefs: ['$B$3', '$E$3'],
+      pointRefs: ['$B$5', '$E$5'],
+    },
   };
 
   var RELS_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -222,16 +252,16 @@
     });
   }
 
-  function patchFormulaCachedValues(sheetXml, machineCode, takeoff) {
+  function patchFormulaCachedValues(sheetXml, machineCode, takeoff, spec) {
     return sheetXml.replace(
       /<c\b([^>]*)(?<!\/)>([\s\S]*?)<\/c>/g,
       function (whole, attrs, body) {
         var formulaMatch = body.match(/<f[^>]*>([\s\S]*?)<\/f>/);
         if (!formulaMatch) return whole;
-        var formula = formulaMatch[1].trim();
+        var formula = formulaMatch[1].trim().replace(/^=/, '');
         var newValue = null;
-        if (/\$[BE]\$4$/.test(formula)) newValue = machineCode;
-        else if (/\$[BE]\$5$/.test(formula)) newValue = takeoff;
+        if (spec.codeRefs.indexOf(formula) !== -1) newValue = machineCode;
+        else if (spec.pointRefs.indexOf(formula) !== -1) newValue = takeoff;
         if (newValue == null) return whole;
         var cleanAttrs = attrs.replace(/\s+t="[^"]*"/g, '');
         return (
@@ -247,12 +277,16 @@
     );
   }
 
-  function patchSheetContent(sheetXml, machineCode, takeoff) {
-    var xml = replaceCellWithInlineString(sheetXml, 'B4', machineCode);
-    xml = replaceCellWithInlineString(xml, 'E4', machineCode);
-    xml = replaceCellWithInlineString(xml, 'B5', takeoff);
-    xml = replaceCellWithInlineString(xml, 'E5', takeoff);
-    return patchFormulaCachedValues(xml, machineCode, takeoff);
+  function patchSheetContent(sheetXml, machineCode, takeoff, spec) {
+    var patch = spec || PATCH_SPECS.default;
+    var xml = sheetXml;
+    patch.codeCells.forEach(function (coord) {
+      xml = replaceCellWithInlineString(xml, coord, machineCode);
+    });
+    patch.pointCells.forEach(function (coord) {
+      xml = replaceCellWithInlineString(xml, coord, takeoff);
+    });
+    return patchFormulaCachedValues(xml, machineCode, takeoff, patch);
   }
 
   // ---- 把 QR 圖嵌進每個標籤右上角的方框（無邊框、直接填滿）----
@@ -417,7 +451,8 @@
       var machineCode =
         sheet.machineCode != null ? sheet.machineCode : opts.machineCode || '';
       var takeoff = sheet.takeoff || '';
-      sheetXml = patchSheetContent(sheetXml, machineCode, takeoff);
+      var patchSpec = PATCH_SPECS[sheet.templateKey] || PATCH_SPECS.default;
+      sheetXml = patchSheetContent(sheetXml, machineCode, takeoff, patchSpec);
       sheetXml = remapStylesInSheet(sheetXml, merged.xfMaps[sheet.templateKey]);
 
       var srcRelsPath =
@@ -443,30 +478,34 @@
           });
         } else if (/\/drawing$/.test(rel.type)) {
           hasSrcDrawing = true;
-          if (!sheet.needsQr) continue;
-          if (!sheet.qrPngBase64) {
+          if (sheet.needsQr && !sheet.qrPngBase64) {
             throw new Error('缺少 QR 圖：' + (sheet.sheetName || ''));
           }
           drawingCounter++;
-          imageCounter++;
           var drawingPath = 'xl/drawings/drawing' + drawingCounter + '.xml';
           var srcDrawingPath = resolvePath('xl/worksheets', rel.target);
           var drawingXml = await readText(tpl.zip, srcDrawingPath);
-          out.file(drawingPath, addQrToDrawing(drawingXml, 'rId1'));
-
-          var mediaPath = 'xl/media/image' + imageCounter + '.png';
-          out.file(mediaPath, sheet.qrPngBase64, { base64: true });
-          out.file(
-            'xl/drawings/_rels/drawing' + drawingCounter + '.xml.rels',
-            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
-              '<Relationships xmlns="' +
-              RELS_NS +
-              '"><Relationship Id="rId1" Type="' +
-              DRAWING_RELS_TYPE +
-              '" Target="../media/image' +
-              imageCounter +
-              '.png"/></Relationships>'
-          );
+          if (sheet.needsQr) {
+            imageCounter++;
+            out.file(drawingPath, addQrToDrawing(drawingXml, 'rId1'));
+            var mediaPath = 'xl/media/image' + imageCounter + '.png';
+            out.file(mediaPath, sheet.qrPngBase64, { base64: true });
+            out.file(
+              'xl/drawings/_rels/drawing' + drawingCounter + '.xml.rels',
+              '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
+                '<Relationships xmlns="' +
+                RELS_NS +
+                '"><Relationship Id="rId1" Type="' +
+                DRAWING_RELS_TYPE +
+                '" Target="../media/image' +
+                imageCounter +
+                '.png"/></Relationships>'
+            );
+            hasPng = true;
+          } else {
+            // 不需要 QR：保留原空白方框
+            out.file(drawingPath, drawingXml);
+          }
           contentOverrides.push(
             '<Override PartName="/' +
               drawingPath +
@@ -477,7 +516,6 @@
             type: rel.type,
             target: '../drawings/drawing' + drawingCounter + '.xml',
           });
-          hasPng = true;
         }
       }
 

@@ -256,10 +256,10 @@ describe('buildExcelJobs', () => {
 
     const pcw = jobs[1];
     expect(pcw.sheets.map((s) => s.sheetName)).toEqual([
-      'S',
-      'R',
-      'S(1)',
-      'R(1)',
+      'PCW-S',
+      'PCW-R',
+      'PCW-S(1)',
+      'PCW-R(1)',
     ]);
     expect(pcw.sheets.map((s) => s.templateSheetName)).toEqual([
       'PCWS',
@@ -297,7 +297,7 @@ describe('buildExcelJobs', () => {
     });
     expect(jobs).toHaveLength(1);
     expect(jobs[0].fileName).toBe('AVZHLM0100-PCW.xlsx');
-    expect(jobs[0].sheets.map((s) => s.sheetName)).toEqual(['S', 'R']);
+    expect(jobs[0].sheets.map((s) => s.sheetName)).toEqual(['PCW-S', 'PCW-R']);
     expect(jobs[0].sheets.map((s) => s.templateSheetName)).toEqual([
       'PCWS',
       'PCWR',
@@ -319,10 +319,10 @@ describe('buildExcelJobs', () => {
       si,
     });
     expect(jobs2[0].sheets.map((s) => s.sheetName)).toEqual([
-      'S',
-      'R',
-      'S(1)',
-      'R(1)',
+      'PCW-S',
+      'PCW-R',
+      'PCW-S(1)',
+      'PCW-R(1)',
     ]);
   });
 
@@ -347,7 +347,7 @@ describe('buildExcelJobs', () => {
       'a1pcw',
       'a1pcw',
     ]);
-    expect(jobs[1].sheets.map((s) => s.sheetName)).toEqual(['S', 'R']);
+    expect(jobs[1].sheets.map((s) => s.sheetName)).toEqual(['PCW-S', 'PCW-R']);
     expect(jobs[2].sheets[0].templateKey).toBe('a1jw');
     jobs.forEach((job) => {
       job.sheets.forEach((sheet) => {
@@ -394,7 +394,7 @@ describe('buildExcelJobs', () => {
     expect(jobs[0].sheets[0].takeoff).toBe('R1-PV(N)-L20-j-08-02');
     expect(jobs[0].sheets[0].templateKey).toBe('a1pv');
     expect(jobs[0].sheets[0].needsQr).toBe(false);
-    expect(jobs[1].sheets.map((s) => s.sheetName)).toEqual(['S', 'R']);
+    expect(jobs[1].sheets.map((s) => s.sheetName)).toEqual(['PCW-S', 'PCW-R']);
     expect(jobs[1].sheets.map((s) => s.takeoff)).toEqual([
       'R1-PCWS-L20-j.5-02-01',
       'R1-PCWR-L20-j.5-02-01',
@@ -418,5 +418,147 @@ describe('buildExcelJobs', () => {
       si,
     });
     expect(jobs[0].fileName).toBe('AV_ZH_LM_0100-PV.xlsx');
+  });
+});
+
+describe('buildQrText / buildItems 可選擇是否含 FC / SI', () => {
+  it('includeFcSi: false → 三行（機台碼 / 系統 / Take-off），沒有 FC / SI', () => {
+    expect(
+      L.buildQrText({
+        machineCode: 'AVZHLM0100',
+        takeoff: 'A3-2-PV(S)-L20-f-14-04',
+        fc: '張先生(888888)',
+        si: '許先生(8888)',
+        includeFcSi: false,
+      })
+    ).toBe('機台碼 AVZHLM0100\n系統:PV--\nTake-off: A3-2-PV(S)-L20-f-14-04');
+    expect(
+      L.buildItems({
+        machineCode: 'AVZHLM0100',
+        pointsText: 'A3-2-PV(S)-L20-f-14-04',
+        fc: '張先生(888888)',
+        si: '許先生(8888)',
+        includeFcSi: false,
+      })[0].qrText
+    ).not.toContain('FC:');
+  });
+});
+
+describe('detectSystem / findInvalidPoints 新關鍵字', () => {
+  it('GCW → GCW 系統', () => {
+    expect(L.detectSystem('MTB-GCW-L30-10-1-06')).toBe('GCW');
+  });
+
+  it('置中版只接受 PCW；Glycol 版只接受 GCW；原版不吃 GCW', () => {
+    expect(L.findInvalidPoints('A3-2-PV(S)\nP-PCW(W)-L1-G-22', 'center')).toEqual([
+      'A3-2-PV(S)',
+    ]);
+    expect(L.findInvalidPoints('P-PCW(W)-L1-G-22', 'center')).toEqual([]);
+    expect(L.findInvalidPoints('P-PCW(W)-L1-G-22', 'glycol')).toEqual([
+      'P-PCW(W)-L1-G-22',
+    ]);
+    expect(L.findInvalidPoints('MTB-GCW-L30-10-1-06', 'glycol')).toEqual([]);
+    expect(L.findInvalidPoints('MTB-GCW-L30-10-1-06', 'auto')).toEqual([
+      'MTB-GCW-L30-10-1-06',
+    ]);
+    expect(
+      L.findInvalidPoints(
+        'N1-PCWR-LB1-N-20.5-06\nA3-2-PCWS(S)-L55-e-21-01\nR1-PCW-L20-j.5-02-01',
+        'auto'
+      )
+    ).toEqual([]);
+  });
+});
+
+describe('buildExcelJobs 版面與 QR 選項', () => {
+  it('needQr: false → A3 點位不嵌 QR（needsQr false、qrText null）', () => {
+    const jobs = L.buildExcelJobs({
+      machineCode: 'AVZHLM0100',
+      pointsText: 'A3-2-PV(S)-L20-f-14-04',
+      fc: '張智翔(244881)',
+      si: '傅思華(256891)',
+      needQr: false,
+    });
+    expect(jobs[0].sheets[0].needsQr).toBe(false);
+    expect(jobs[0].sheets[0].qrText).toBeNull();
+  });
+
+  it('QR 版：任何前綴都用 A3 範本並可產生 QR；includeFcSi 可關閉', () => {
+    const jobs = L.buildExcelJobs({
+      machineCode: 'AVZHLM0100',
+      pointsText: 'R1-PV(N)-L20-j-08-02',
+      fc: '張先生(888888)',
+      si: '許先生(8888)',
+      layout: 'qr',
+      needQr: true,
+      includeFcSi: false,
+    });
+    expect(jobs[0].fileName).toBe('AVZHLM0100-PV.xlsx');
+    expect(jobs[0].sheets[0].templateKey).toBe('pv');
+    expect(jobs[0].sheets[0].needsQr).toBe(true);
+    expect(jobs[0].sheets[0].qrText).toBe(
+      '機台碼 AVZHLM0100\n系統:PV--\nTake-off: R1-PV(N)-L20-j-08-02'
+    );
+  });
+
+  it('置中版：PCW 點位文字不變，PCW-S / PCW-R 兩張分頁，第二組加 (1)', () => {
+    const jobs = L.buildExcelJobs({
+      machineCode: 'D14LLJOPMD',
+      pointsText: ['P-PCW(W)-L1-G-22', 'P-PCW(W)-L1-G-23'].join('\n'),
+      layout: 'center',
+    });
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0].fileName).toBe('D14LLJOPMD-PCW.xlsx');
+    expect(jobs[0].sheets.map((s) => s.sheetName)).toEqual([
+      'PCW-S',
+      'PCW-R',
+      'PCW-S(1)',
+      'PCW-R(1)',
+    ]);
+    expect(jobs[0].sheets.map((s) => s.templateKey)).toEqual([
+      'center',
+      'center',
+      'center',
+      'center',
+    ]);
+    expect(jobs[0].sheets.map((s) => s.templateSheetName)).toEqual([
+      'PCW-S',
+      'PCW-R',
+      'PCW-S',
+      'PCW-R',
+    ]);
+    expect(jobs[0].sheets.map((s) => s.takeoff)).toEqual([
+      'P-PCW(W)-L1-G-22',
+      'P-PCW(W)-L1-G-22',
+      'P-PCW(W)-L1-G-23',
+      'P-PCW(W)-L1-G-23',
+    ]);
+    expect(
+      jobs[0].sheets.every((s) => s.needsQr === false && s.qrText === null)
+    ).toBe(true);
+  });
+
+  it('Glycol 版：GCW 點位文字不變，GCW-S / GCW-R 兩張分頁，檔名 -GCW.xlsx', () => {
+    const jobs = L.buildExcelJobs({
+      machineCode: 'AX5613-0833',
+      pointsText: ['MTB-GCW-L30-10-1-06', 'MTB-GCW-L30-10-1-05'].join('\n'),
+      layout: 'glycol',
+    });
+    expect(jobs[0].fileName).toBe('AX5613-0833-GCW.xlsx');
+    expect(jobs[0].sheets.map((s) => s.sheetName)).toEqual([
+      'GCW-S',
+      'GCW-R',
+      'GCW-S(1)',
+      'GCW-R(1)',
+    ]);
+    expect(jobs[0].sheets.map((s) => s.takeoff)).toEqual([
+      'MTB-GCW-L30-10-1-06',
+      'MTB-GCW-L30-10-1-06',
+      'MTB-GCW-L30-10-1-05',
+      'MTB-GCW-L30-10-1-05',
+    ]);
+    expect(
+      jobs[0].sheets.every((s) => s.templateKey === 'glycol' && !s.needsQr)
+    ).toBe(true);
   });
 });

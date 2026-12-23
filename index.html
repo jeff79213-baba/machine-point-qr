@@ -7,7 +7,7 @@
   <title>機台點位 QR 產生器</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/daisyui@4.12.24/dist/full.min.css">
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="styles.css?v=20261223g">
+  <link rel="stylesheet" href="styles.css?v=20261223h">
 </head>
 <body>
   <header class="site-header">
@@ -48,6 +48,35 @@
       </div>
     </section>
 
+    <section class="panel" aria-labelledby="layout-heading">
+      <div class="panel-head">
+        <h2 id="layout-heading" class="panel-title">版面</h2>
+        <span class="panel-note">點圖選擇</span>
+      </div>
+      <div id="layout-picker" class="layout-picker" role="radiogroup" aria-label="版面選擇">
+        <button type="button" class="layout-option is-active" data-layout="auto" role="radio" aria-checked="true">
+          <span class="layout-thumb"><img src="assets/layout-original.jpg" alt="" loading="lazy"></span>
+          <span class="layout-name">原版（自動）</span>
+        </button>
+        <button type="button" class="layout-option" data-layout="qr" role="radio" aria-checked="false">
+          <span class="layout-thumb"><img src="assets/layout-qr.jpg" alt="" loading="lazy"></span>
+          <span class="layout-name">QR 版</span>
+        </button>
+        <button type="button" class="layout-option" data-layout="center" role="radio" aria-checked="false">
+          <span class="layout-thumb"><img src="assets/layout-center.jpg" alt="" loading="lazy"></span>
+          <span class="layout-name">置中版</span>
+        </button>
+        <button type="button" class="layout-option" data-layout="glycol" role="radio" aria-checked="false">
+          <span class="layout-thumb"><img src="assets/layout-glycol.jpg" alt="" loading="lazy"></span>
+          <span class="layout-name">Glycol 版</span>
+        </button>
+      </div>
+      <div id="qr-options" class="qr-options">
+        <label class="check-item"><input type="checkbox" id="opt-need-qr" checked><span>需要 QR Code</span></label>
+        <label class="check-item" id="opt-fcsi-item"><input type="checkbox" id="opt-include-fcsi" checked><span>QR 內容加入 FC: / SI:</span></label>
+      </div>
+    </section>
+
     <section class="panel" aria-labelledby="input-heading">
       <div class="panel-head">
         <h2 id="input-heading" class="panel-title">機台與點位</h2>
@@ -58,9 +87,9 @@
           <input id="machine-code" class="field-input mono" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="例如：ABC12345678">
         </div>
         <div class="field">
-          <label class="field-label" for="points-input">點位（一行一個，系統以 PV / PCW / JW 判斷）</label>
+          <label class="field-label" for="points-input">點位（一行一個）</label>
           <textarea id="points-input" class="field-input mono textarea" rows="5" spellcheck="false" placeholder="A3-2-PV(S)-L55-f-15-06&#10;A3-2-PCW(S)-L55-e-20-08&#10;A3-2-JW(S)-L55-e-15-01"></textarea>
-          <p class="field-hint">前綴不限（A1、A2、A3、R1…都可），系統以 PV / PCW / JW 判斷；只有 A3 開頭會產生 QR Code，其他前綴只產生 Excel 標籤（無 QR、無 FC / SI）。含 PCW 的點位會自動展開為 PCWS 與 PCWR。</p>
+          <p class="field-hint">原版／QR 版：系統以 PV / PCW / JW 判斷（前綴不限）；置中版只接受 PCW 點位（標題 PCW-S / PCW-R）；Glycol 版只接受 GCW 點位（標題 Glycol-S / Glycol-R）。</p>
         </div>
         <button id="generate-btn" class="btn-generate" type="button">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -72,7 +101,7 @@
             <path d="M20 20v.01"></path>
             <path d="M14 20v.01"></path>
           </svg>
-          <span>產生 QR Code</span>
+          <span>產生 QR Code / Excel</span>
         </button>
       </div>
     </section>
@@ -84,19 +113,19 @@
     <section id="excel-panel" class="panel hidden" aria-labelledby="excel-heading">
       <div class="panel-head">
         <h2 id="excel-heading" class="panel-title">Excel 標籤檔</h2>
-        <span class="panel-note">同系統一個檔，不同點位分頁；每頁 20 格</span>
+        <span class="panel-note">同系統一個檔，不同點位分頁；每分頁 20 格</span>
       </div>
       <div id="excel-list" class="excel-list"></div>
     </section>
   </main>
 
-  <footer class="site-footer container">版本 20261223g</footer>
+  <footer class="site-footer container">版本 20261223h</footer>
 
-  <script src="vendor/qrcode.js?v=20261223g"></script>
-  <script src="vendor/jszip.min.js?v=20261223g"></script>
-  <script src="logic.js?v=20261223g"></script>
-  <script src="qr-render.js?v=20261223g"></script>
-  <script src="excel-export.js?v=20261223g"></script>
-  <script src="app.js?v=20261223g"></script>
+  <script src="vendor/qrcode.js?v=20261223h"></script>
+  <script src="vendor/jszip.min.js?v=20261223h"></script>
+  <script src="logic.js?v=20261223h"></script>
+  <script src="qr-render.js?v=20261223h"></script>
+  <script src="excel-export.js?v=20261223h"></script>
+  <script src="app.js?v=20261223h"></script>
 </body>
 </html>

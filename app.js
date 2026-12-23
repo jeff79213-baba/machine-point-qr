@@ -13,6 +13,37 @@
   var resultsEl;
   var excelPanel;
   var excelListEl;
+  var layoutButtons = [];
+  var qrOptionsEl;
+  var needQrInput;
+  var includeFcsiInput;
+  var fcsiItem;
+  var selectedLayout = 'auto';
+  var LAYOUTS_WITH_QR = { auto: true, qr: true };
+
+  function updateLayoutUI() {
+    layoutButtons.forEach(function (btn) {
+      var active = btn.getAttribute('data-layout') === selectedLayout;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+    var hasQrLayout = Boolean(LAYOUTS_WITH_QR[selectedLayout]);
+    if (qrOptionsEl) qrOptionsEl.classList.toggle('hidden', !hasQrLayout);
+    if (needQrInput && includeFcsiInput) {
+      var disabled = !needQrInput.checked;
+      includeFcsiInput.disabled = disabled;
+      if (fcsiItem) fcsiItem.classList.toggle('is-disabled', disabled);
+    }
+  }
+
+  function selectLayout(layout) {
+    selectedLayout = layout;
+    if (includeFcsiInput) {
+      // QR 版預設不含 FC / SI；原版沿用含 FC / SI
+      includeFcsiInput.checked = layout === 'auto';
+    }
+    updateLayoutUI();
+  }
 
   function getDefaults() {
     var logic = window.MPQLogic;
@@ -267,9 +298,22 @@
     }
 
     var pointsText = pointsInput.value;
-    var nonA3 = logic.findNonA3(pointsText);
-    if (nonA3.length > 0) {
-      showError('以下點位格式無法辨識（需包含 PV / PCW / JW；A3 開頭才會產生 QR Code）：', nonA3);
+    var layout = selectedLayout;
+    var hasQrLayout = Boolean(LAYOUTS_WITH_QR[layout]);
+    var needQr = hasQrLayout && needQrInput.checked;
+    var includeFcSi = needQr && includeFcsiInput.checked;
+
+    var invalid = logic.findInvalidPoints
+      ? logic.findInvalidPoints(pointsText, layout)
+      : logic.findNonA3(pointsText);
+    if (invalid.length > 0) {
+      var invalidTitle =
+        layout === 'center'
+          ? '置中版只接受 PCW 點位，以下無法辨識：'
+          : layout === 'glycol'
+            ? 'Glycol 版只接受 GCW 點位，以下無法辨識：'
+            : '以下點位格式無法辨識（需包含 PV / PCW / JW；A3 開頭才會產生 QR Code）：';
+      showError(invalidTitle, invalid);
       return;
     }
 
@@ -292,20 +336,30 @@
       pointsText: pointsText,
       fc: fc,
       si: si,
+      includeFcSi: includeFcSi,
     });
     var excelJobs = logic.buildExcelJobs({
       machineCode: machineCode,
       pointsText: pointsText,
       fc: fc,
       si: si,
+      layout: layout,
+      needQr: needQr,
+      includeFcSi: includeFcSi,
     });
-    var a3Items = items.filter(function (item) {
-      return item.takeoff.indexOf('A3') === 0;
-    });
+    var cardItems = [];
+    if (needQr && (layout === 'qr' || layout === 'auto')) {
+      cardItems =
+        layout === 'qr'
+          ? items
+          : items.filter(function (item) {
+              return item.takeoff.indexOf('A3') === 0;
+            });
+    }
 
     hideError();
     resultsEl.textContent = '';
-    renderResults(a3Items);
+    renderResults(cardItems);
     renderExcelJobs(excelJobs);
   }
 
@@ -319,6 +373,13 @@
     resultsEl = document.getElementById('results');
     excelPanel = document.getElementById('excel-panel');
     excelListEl = document.getElementById('excel-list');
+    layoutButtons = Array.prototype.slice.call(
+      document.querySelectorAll('#layout-picker .layout-option')
+    );
+    qrOptionsEl = document.getElementById('qr-options');
+    needQrInput = document.getElementById('opt-need-qr');
+    includeFcsiInput = document.getElementById('opt-include-fcsi');
+    fcsiItem = document.getElementById('opt-fcsi-item');
 
     if (
       !fcInput ||
@@ -329,7 +390,12 @@
       !errorBox ||
       !resultsEl ||
       !excelPanel ||
-      !excelListEl
+      !excelListEl ||
+      !layoutButtons.length ||
+      !qrOptionsEl ||
+      !needQrInput ||
+      !includeFcsiInput ||
+      !fcsiItem
     ) {
       return;
     }
@@ -340,6 +406,13 @@
 
     fcInput.addEventListener('input', saveSettings);
     siInput.addEventListener('input', saveSettings);
+    layoutButtons.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        selectLayout(btn.getAttribute('data-layout'));
+      });
+    });
+    needQrInput.addEventListener('change', updateLayoutUI);
+    updateLayoutUI();
     generateBtn.addEventListener('click', handleGenerate);
   }
 

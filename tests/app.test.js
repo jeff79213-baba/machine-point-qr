@@ -234,7 +234,7 @@ describe('機台點位 QR 產生器頁面', () => {
       const escaped = asset.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       expect(indexHtml).toMatch(new RegExp(escaped + '\\?v='));
     });
-    expect(indexHtml).toContain('版本 20261223g');
+    expect(indexHtml).toContain('版本 20261223h');
   });
 
   it('兩行相同 PCW 點位：下載檔名自動加上 (1)', () => {
@@ -342,10 +342,10 @@ describe('機台點位 QR 產生器頁面', () => {
     const arg = excelBuildStub.mock.calls[0][0];
     expect(arg.JSZipImpl).toBe(window.JSZip);
     expect(arg.sheets.map((s) => s.sheetName)).toEqual([
-      'S',
-      'R',
-      'S(1)',
-      'R(1)',
+      'PCW-S',
+      'PCW-R',
+      'PCW-S(1)',
+      'PCW-R(1)',
     ]);
     expect(arg.sheets.map((s) => s.templateKey)).toEqual([
       'pcw',
@@ -404,4 +404,154 @@ describe('機台點位 QR 產生器頁面', () => {
     expect(renderStub).not.toHaveBeenCalled();
     clickSpy.mockRestore();
   });
+  it('版面選擇：預設原版、點圖切換版面並控制 QR 選項顯示', () => {
+    const buttons = Array.from(
+      document.querySelectorAll('#layout-picker .layout-option')
+    );
+    expect(buttons.map((b) => b.getAttribute('data-layout'))).toEqual([
+      'auto',
+      'qr',
+      'center',
+      'glycol',
+    ]);
+    expect(buttons[0].classList.contains('is-active')).toBe(true);
+    expect($('#qr-options').classList.contains('hidden')).toBe(false);
+    expect($('#opt-need-qr').checked).toBe(true);
+    expect($('#opt-include-fcsi').checked).toBe(true);
+
+    const qrBtn = buttons.find((b) => b.getAttribute('data-layout') === 'qr');
+    qrBtn.click();
+    expect(qrBtn.classList.contains('is-active')).toBe(true);
+    expect($('#qr-options').classList.contains('hidden')).toBe(false);
+    expect($('#opt-include-fcsi').checked).toBe(false);
+
+    const centerBtn = buttons.find((b) => b.getAttribute('data-layout') === 'center');
+    centerBtn.click();
+    expect(centerBtn.classList.contains('is-active')).toBe(true);
+    expect($('#qr-options').classList.contains('hidden')).toBe(true);
+
+    const glycolBtn = buttons.find((b) => b.getAttribute('data-layout') === 'glycol');
+    glycolBtn.click();
+    expect(glycolBtn.classList.contains('is-active')).toBe(true);
+    expect($('#qr-options').classList.contains('hidden')).toBe(true);
+  });
+
+  it('置中版：只接受 PCW，分頁 PCW-S / PCW-R，無 QR 卡片；下載 Excel 用 center 範本', async () => {
+    document.querySelector('#layout-picker [data-layout="center"]').click();
+    $('#machine-code').value = 'D14LLJOPMD';
+    $('#points-input').value = 'P-PCW(W)-L1-G-22';
+    clickGenerate();
+
+    expect($('#error-box').classList.contains('hidden')).toBe(true);
+    expect(document.querySelectorAll('#results .qr-card')).toHaveLength(0);
+    expect(renderStub).not.toHaveBeenCalled();
+    expect(excelFiles()).toEqual(['D14LLJOPMD-PCW.xlsx']);
+
+    const clickSpy = vi
+      .spyOn(window.HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => {});
+    document.querySelector('#excel-list .btn-excel').click();
+    await vi.waitFor(() => expect(excelBuildStub).toHaveBeenCalledTimes(1));
+    const arg = excelBuildStub.mock.calls[0][0];
+    expect(arg.sheets.map((s) => s.templateKey)).toEqual(['center', 'center']);
+    expect(arg.sheets.map((s) => s.templateSheetName)).toEqual(['PCW-S', 'PCW-R']);
+    expect(arg.sheets.map((s) => s.sheetName)).toEqual(['PCW-S', 'PCW-R']);
+    expect(arg.sheets.map((s) => s.takeoff)).toEqual([
+      'P-PCW(W)-L1-G-22',
+      'P-PCW(W)-L1-G-22',
+    ]);
+    expect(
+      arg.sheets.every((s) => s.needsQr === false && s.qrPngBase64 === undefined)
+    ).toBe(true);
+    clickSpy.mockRestore();
+  });
+
+  it('置中版遇到非 PCW 會警告；Glycol 版只接受 GCW 並產出 GCW-S / GCW-R', async () => {
+    document.querySelector('#layout-picker [data-layout="center"]').click();
+    $('#machine-code').value = 'D14LLJOPMD';
+    $('#points-input').value = 'A3-2-PV(S)-L20-f-14-04';
+    clickGenerate();
+    expect($('#error-box').classList.contains('hidden')).toBe(false);
+    expect($('#error-box').textContent).toContain('PCW');
+
+    document.querySelector('#layout-picker [data-layout="glycol"]').click();
+    $('#machine-code').value = 'AX5613-0833';
+    $('#points-input').value = 'MTB-GCW-L30-10-1-06';
+    clickGenerate();
+    expect($('#error-box').classList.contains('hidden')).toBe(true);
+    expect(document.querySelectorAll('#results .qr-card')).toHaveLength(0);
+    expect(renderStub).not.toHaveBeenCalled();
+    expect(excelFiles()).toEqual(['AX5613-0833-GCW.xlsx']);
+
+    const clickSpy = vi
+      .spyOn(window.HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => {});
+    document.querySelector('#excel-list .btn-excel').click();
+    await vi.waitFor(() => expect(excelBuildStub).toHaveBeenCalledTimes(1));
+    const arg = excelBuildStub.mock.calls[0][0];
+    expect(arg.sheets.map((s) => s.templateKey)).toEqual(['glycol', 'glycol']);
+    expect(arg.sheets.map((s) => s.sheetName)).toEqual(['GCW-S', 'GCW-R']);
+    expect(arg.sheets.map((s) => s.takeoff)).toEqual([
+      'MTB-GCW-L30-10-1-06',
+      'MTB-GCW-L30-10-1-06',
+    ]);
+    clickSpy.mockRestore();
+
+    $('#points-input').value = 'A3-2-PV(S)-L20-f-14-04';
+    clickGenerate();
+    expect($('#error-box').classList.contains('hidden')).toBe(false);
+    expect($('#error-box').textContent).toContain('GCW');
+  });
+
+  it('QR 版：非 A3 前綴也用 A3 範本產生 QR；可選是否需要 QR 與是否加 FC / SI', async () => {
+    document.querySelector('#layout-picker [data-layout="qr"]').click();
+    $('#machine-code').value = 'AVZHLM0100';
+    $('#points-input').value = 'R1-PV(N)-L20-j-08-02';
+    clickGenerate();
+
+    expect(document.querySelectorAll('#results .qr-card')).toHaveLength(1);
+    expect(renderStub).toHaveBeenCalledTimes(1);
+    expect(renderStub.mock.calls[0][0]).toBe(
+      '機台碼 AVZHLM0100\n系統:PV--\nTake-off: R1-PV(N)-L20-j-08-02'
+    );
+    expect(document.querySelector('.qr-preview').textContent.split('\n')).toHaveLength(3);
+
+    $('#opt-include-fcsi').checked = true;
+    clickGenerate();
+    const withFc = renderStub.mock.calls[renderStub.mock.calls.length - 1][0];
+    expect(withFc).toContain('FC:張智翔(244881) SI:傅思華(256891)');
+    expect(withFc.split('\n')).toHaveLength(4);
+
+    $('#opt-need-qr').checked = false;
+    $('#opt-need-qr').dispatchEvent(new window.Event('change', { bubbles: true }));
+    expect($('#opt-include-fcsi').disabled).toBe(true);
+    renderStub.mockClear();
+    clickGenerate();
+    expect(document.querySelectorAll('#results .qr-card')).toHaveLength(0);
+    expect(renderStub).not.toHaveBeenCalled();
+
+    const clickSpy = vi
+      .spyOn(window.HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => {});
+    document.querySelector('#excel-list .btn-excel').click();
+    await vi.waitFor(() => expect(excelBuildStub).toHaveBeenCalledTimes(1));
+    const arg = excelBuildStub.mock.calls[0][0];
+    expect(arg.sheets[0].templateKey).toBe('pv');
+    expect(arg.sheets[0].needsQr).toBe(false);
+    expect(arg.sheets[0].qrPngBase64).toBeUndefined();
+    clickSpy.mockRestore();
+  });
+
+  it('原版：取消「QR 內容加入 FC / SI」→ 預覽與 QR 只剩三行', () => {
+    $('#machine-code').value = 'AVZHLM0100';
+    $('#points-input').value = 'A3-2-PV(S)-L20-f-14-04';
+    $('#opt-include-fcsi').checked = false;
+    clickGenerate();
+    expect(document.querySelectorAll('#results .qr-card')).toHaveLength(1);
+    expect(renderStub.mock.calls[0][0]).toBe(
+      '機台碼 AVZHLM0100\n系統:PV--\nTake-off: A3-2-PV(S)-L20-f-14-04'
+    );
+    expect(document.querySelector('.qr-preview').textContent.split('\n')).toHaveLength(3);
+  });
+
 });
