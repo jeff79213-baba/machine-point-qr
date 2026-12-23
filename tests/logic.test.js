@@ -126,6 +126,50 @@ describe('buildItems', () => {
     expect(items[3].qrText).toBe(
       '機台碼 ABC12345678\n系統:JW--\nTake-off: A3-2-JW(S)-L55-e-15-01\nFC:張先生(888888) SI:許先生(8888)'
     );
+    expect(items.map((i) => i.fileName)).toEqual([
+      'ABC12345678-PV.png',
+      'ABC12345678-PCW-S.png',
+      'ABC12345678-PCW-R.png',
+      'ABC12345678-JW.png',
+    ]);
+  });
+
+  it('檔名：機台碼＋自動判別，重複的加上 (1)、(2)', () => {
+    const items = L.buildItems({
+      machineCode: 'AVZHLM0100',
+      pointsText: [
+        'A3-2-PCW(S)-L55-e-20-08',
+        'A3-2-PCW(S)-L55-e-20-02',
+        'A3-2-PV(S)-L55-f-15-06',
+        'A3-2-PV(S)-L55-f-15-07',
+        'A3-2-JW(S)-L55-e-15-01',
+      ].join('\n'),
+      fc: '張先生(888888)',
+      si: '許先生(8888)',
+    });
+
+    expect(items.map((i) => i.fileName)).toEqual([
+      'AVZHLM0100-PCW-S.png',
+      'AVZHLM0100-PCW-R.png',
+      'AVZHLM0100-PCW-S(1).png',
+      'AVZHLM0100-PCW-R(1).png',
+      'AVZHLM0100-PV.png',
+      'AVZHLM0100-PV(1).png',
+      'AVZHLM0100-JW.png',
+    ]);
+  });
+
+  it('檔名：機台碼含 Windows 不允許字元時換成底線', () => {
+    const items = L.buildItems({
+      machineCode: 'AV/ZH:LM*0100',
+      pointsText: 'A3-2-PCW(S)-L55-e-20-08',
+      fc: '張先生(888888)',
+      si: '許先生(8888)',
+    });
+    expect(items.map((i) => i.fileName)).toEqual([
+      'AV_ZH_LM_0100-PCW-S.png',
+      'AV_ZH_LM_0100-PCW-R.png',
+    ]);
   });
 
   it('空點位輸入回傳空陣列', () => {

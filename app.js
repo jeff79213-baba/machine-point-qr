@@ -129,7 +129,7 @@
     var download = document.createElement('a');
     download.className = 'qr-download';
     download.href = dataUrl;
-    download.setAttribute('download', logic.sanitizeFilename(item.takeoff) + '.png');
+    download.setAttribute('download', item.fileName || logic.sanitizeFilename(item.takeoff) + '.png');
     download.textContent = '下載 PNG';
     card.appendChild(download);
 

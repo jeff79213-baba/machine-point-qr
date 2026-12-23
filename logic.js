@@ -68,16 +68,36 @@
     return String(name == null ? '' : name).replace(/[\\/:*?"<>|]/g, '_');
   }
 
+  function buildFileSuffix(takeoff, system) {
+    if (system === 'PCW') {
+      if (/PCWR(?![A-Z])/.test(takeoff)) return 'PCW-R';
+      if (/PCWS(?![A-Z])/.test(takeoff)) return 'PCW-S';
+      return 'PCW';
+    }
+    return system;
+  }
+
+  function buildFileName(machineCode, takeoff, system, usedCounts) {
+    var safeMachine = sanitizeFilename(String(machineCode == null ? '' : machineCode));
+    var base = safeMachine + '-' + buildFileSuffix(takeoff, system);
+    var count = (usedCounts && usedCounts[base]) || 0;
+    if (usedCounts) usedCounts[base] = count + 1;
+    return base + (count > 0 ? '(' + count + ')' : '') + '.png';
+  }
+
   function buildItems(options) {
     var opts = options || {};
     var machineCode = opts.machineCode == null ? '' : String(opts.machineCode);
     var fc = opts.fc == null ? '' : String(opts.fc);
     var si = opts.si == null ? '' : String(opts.si);
+    var usedCounts = {};
     return expandPoints(opts.pointsText).map(function (takeoff) {
+      var system = detectSystem(takeoff);
       return {
         takeoff: takeoff,
-        system: detectSystem(takeoff),
+        system: system,
         qrText: buildQrText({ machineCode: machineCode, takeoff: takeoff, fc: fc, si: si }),
+        fileName: buildFileName(machineCode, takeoff, system, usedCounts),
       };
     });
   }

@@ -148,14 +148,19 @@ describe('機台點位 QR 產生器頁面', () => {
       'A3-2-PCWR(S)-L55-e-20-08',
     ]);
 
-    cards.forEach((card) => {
-      const takeoff = card.getAttribute('data-takeoff');
+    const expectedFileNames = [
+      'ABC12345678-PV.png',
+      'ABC12345678-PCW-S.png',
+      'ABC12345678-PCW-R.png',
+      'ABC12345678-JW.png',
+    ];
+    cards.forEach((card, index) => {
       const img = card.querySelector('img.qr-img');
       const link = card.querySelector('a.qr-download');
       expect(img).not.toBeNull();
       expect(img.getAttribute('src')).toBe(STUB_DATA_URL);
       expect(link).not.toBeNull();
-      expect(link.getAttribute('download')).toBe(takeoff + '.png');
+      expect(link.getAttribute('download')).toBe(expectedFileNames[index]);
       expect(link.getAttribute('href')).toBe(STUB_DATA_URL);
     });
 
@@ -217,7 +222,24 @@ describe('機台點位 QR 產生器頁面', () => {
         expect(indexHtml).toMatch(new RegExp(escaped + '\\?v='));
       }
     );
-    expect(indexHtml).toContain('版本 20261223b');
+    expect(indexHtml).toContain('版本 20261223c');
+  });
+
+  it('兩行相同 PCW 點位：下載檔名自動加上 (1)', () => {
+    $('#machine-code').value = 'AVZHLM0100';
+    $('#points-input').value = [
+      'A3-2-PCW(S)-L55-e-20-08',
+      'A3-2-PCW(S)-L55-e-20-02',
+    ].join('\n');
+    clickGenerate();
+
+    const links = Array.from(document.querySelectorAll('#results a.qr-download'));
+    expect(links.map((a) => a.getAttribute('download'))).toEqual([
+      'AVZHLM0100-PCW-S.png',
+      'AVZHLM0100-PCW-R.png',
+      'AVZHLM0100-PCW-S(1).png',
+      'AVZHLM0100-PCW-R(1).png',
+    ]);
   });
 
   it('FC / SI 留空時產生 QR 會退回預設值', () => {
