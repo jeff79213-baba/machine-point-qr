@@ -234,7 +234,7 @@ describe('機台點位 QR 產生器頁面', () => {
       const escaped = asset.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       expect(indexHtml).toMatch(new RegExp(escaped + '\\?v='));
     });
-    expect(indexHtml).toContain('版本 20261223d');
+    expect(indexHtml).toContain('版本 20261223e');
   });
 
   it('兩行相同 PCW 點位：下載檔名自動加上 (1)', () => {
@@ -343,6 +343,10 @@ describe('機台點位 QR 產生器頁面', () => {
     expect(arg.sheets[0].qrPngBase64).toBe('STUB');
     expect(arg.sheets[1].qrPngBase64).toBe('STUB');
     expect(renderStub).toHaveBeenCalledTimes(2);
+    renderStub.mock.calls.forEach((call) => {
+      expect(call[1]).toBe(16);
+      expect(call[2]).toBe(0);
+    });
 
     await vi.waitFor(() => expect(button.disabled).toBe(false));
     expect(window.URL.createObjectURL).toHaveBeenCalledTimes(1);

@@ -94,6 +94,19 @@ describe('Excel 匯出：A3（含 QR）', () => {
     expect((drawing.match(/<xdr:twoCellAnchor/g) || []).length).toBe(40);
     expect((drawing.match(/r:embed="rId1"/g) || []).length).toBe(20);
     expect(drawing).toContain('xmlns:r=');
+    // 不畫方框邊線、QR 圖錨點與原方框完全相同（不留邊、直接佈滿）
+    expect(drawing).not.toContain('w="3175"');
+    expect(drawing).toContain('<a:ln><a:noFill/></a:ln>');
+    const anchors = drawing.match(
+      /<xdr:twoCellAnchor\b[^>]*>[\s\S]*?<\/xdr:twoCellAnchor>/g
+    );
+    expect(anchors).toHaveLength(40);
+    for (let i = 0; i < 20; i++) {
+      const boxFrom = anchors[i].match(/<xdr:from>[\s\S]*?<\/xdr:from>/)[0];
+      const boxTo = anchors[i].match(/<xdr:to>[\s\S]*?<\/xdr:to>/)[0];
+      expect(anchors[i + 20]).toContain(boxFrom);
+      expect(anchors[i + 20]).toContain(boxTo);
+    }
     expect(out.has('xl/media/image1.png')).toBe(true);
     const rels = await out.text('xl/drawings/_rels/drawing1.xml.rels');
     expect(rels).toContain('Target="../media/image1.png"');

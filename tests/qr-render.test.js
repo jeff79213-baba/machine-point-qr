@@ -97,4 +97,17 @@ describe('QR 繪製與編碼', () => {
       'FC:張先生(244881) SI:許先生(6873)',
     ]);
   });
+
+  it('quietZone = 0 時不保留留白邊，圖片尺寸比預設少 8 個模組', () => {
+    const first = loadRenderer();
+    first.api.renderDataUrl('A3-2-PV(S)-L20-f-14-04', 8);
+    const defaultWidth = first.getCanvas().width;
+
+    const second = loadRenderer();
+    second.api.renderDataUrl('A3-2-PV(S)-L20-f-14-04', 8, 0);
+    const filledWidth = second.getCanvas().width;
+
+    expect(defaultWidth - filledWidth).toBe(8 * 8);
+    expect(filledWidth % 8).toBe(0);
+  });
 });

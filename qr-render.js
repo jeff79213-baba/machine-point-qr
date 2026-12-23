@@ -13,16 +13,20 @@
     root.qrcode.stringToBytes = root.qrcode.stringToBytesFuncs['UTF-8'];
   }
 
-  function renderDataUrl(text, cellSize) {
+  function renderDataUrl(text, cellSize, quietZoneModules) {
     var cell = cellSize == null ? 8 : Number(cellSize);
     if (!isFinite(cell) || cell <= 0) cell = 8;
+    var quiet =
+      quietZoneModules == null ? QUIET_ZONE_MODULES : Number(quietZoneModules);
+    if (!isFinite(quiet) || quiet < 0) quiet = QUIET_ZONE_MODULES;
+    quiet = Math.floor(quiet);
 
     var qr = root.qrcode(0, 'M');
     qr.addData(String(text == null ? '' : text));
     qr.make();
 
     var count = qr.getModuleCount();
-    var totalModules = count + QUIET_ZONE_MODULES * 2;
+    var totalModules = count + quiet * 2;
     var size = totalModules * cell;
 
     var canvas = root.document.createElement('canvas');
@@ -42,8 +46,8 @@
       for (var col = 0; col < count; col++) {
         if (qr.isDark(row, col)) {
           ctx.fillRect(
-            (col + QUIET_ZONE_MODULES) * cell,
-            (row + QUIET_ZONE_MODULES) * cell,
+            (col + quiet) * cell,
+            (row + quiet) * cell,
             cell,
             cell
           );

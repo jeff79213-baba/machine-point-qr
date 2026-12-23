@@ -89,8 +89,8 @@
   var RELS_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
   var R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 
-  // QR 圖與框線之間留一點邊，讓原範本的框線仍看得到（1 EMU = 1/914400 英吋）
-  var QR_INSET_EMU = 36576;
+  // QR 圖直接佈滿範本的方框、不保留邊框
+  var QR_INSET_EMU = 0;
 
   function escapeXml(value) {
     return String(value)
@@ -211,6 +211,8 @@
 
   function addQrToDrawing(drawingXml, relId) {
     var xml = drawingXml;
+    // 範本方框不畫邊線，QR 圖直接佈滿整個方框
+    xml = xml.replace(/<a:ln w="3175"\/>/g, '<a:ln><a:noFill/></a:ln>');
     if (!/xmlns:r=/.test(xml)) {
       xml = xml.replace('<xdr:wsDr ', '<xdr:wsDr xmlns:r="' + R_NS + '" ');
     }

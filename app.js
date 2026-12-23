@@ -189,7 +189,8 @@
         takeoff: sheet.takeoff,
       };
       if (job.needsQr) {
-        var dataUrl = window.MPQQR.renderDataUrl(sheet.qrText, 16);
+        // Excel 的 QR 圖不放留白邊，直接填滿方框
+        var dataUrl = window.MPQQR.renderDataUrl(sheet.qrText, 16, 0);
         entry.qrPngBase64 = dataUrl.split(',')[1];
       }
       return entry;
