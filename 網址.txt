@@ -5,4 +5,4 @@ https://github.com/jeff79213-baba/machine-point-qr
 https://jeff79213-baba.github.io/machine-point-qr/
 
 --- 本地路徑 ---
-D:\Documents\firebase雲端資料夾\機台點位QR產生器
+D:\Documents\firebase雲端資料夾\富呈-掛牌列印
