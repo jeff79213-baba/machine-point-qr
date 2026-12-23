@@ -1,0 +1,208 @@
+(function () {
+  'use strict';
+
+  var STORAGE_KEY = 'mpq-settings';
+  var FALLBACK_SETTINGS = { fc: '張先生(888888)', si: '許先生(8888)' };
+
+  var fcInput;
+  var siInput;
+  var machineInput;
+  var pointsInput;
+  var generateBtn;
+  var errorBox;
+  var resultsEl;
+
+  function getDefaults() {
+    var logic = window.MPQLogic;
+    if (logic && logic.DEFAULT_SETTINGS) {
+      return logic.DEFAULT_SETTINGS;
+    }
+    return FALLBACK_SETTINGS;
+  }
+
+  function readSettings() {
+    var defaults = getDefaults();
+    var fallback = { fc: defaults.fc, si: defaults.si };
+    try {
+      var raw = window.localStorage.getItem(STORAGE_KEY);
+      if (!raw) return fallback;
+      var parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return fallback;
+      return {
+        fc: typeof parsed.fc === 'string' ? parsed.fc : defaults.fc,
+        si: typeof parsed.si === 'string' ? parsed.si : defaults.si,
+      };
+    } catch (err) {
+      return fallback;
+    }
+  }
+
+  function saveSettings() {
+    try {
+      window.localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ fc: fcInput.value, si: siInput.value })
+      );
+    } catch (err) {
+      // localStorage 不可用（私密瀏覽、配額已滿）時略過，不影響產生 QR
+    }
+  }
+
+  function hideError() {
+    errorBox.classList.add('hidden');
+    errorBox.textContent = '';
+  }
+
+  function showError(title, detailLines) {
+    errorBox.textContent = '';
+
+    var titleEl = document.createElement('p');
+    titleEl.className = 'error-title';
+    titleEl.textContent = title;
+    errorBox.appendChild(titleEl);
+
+    if (detailLines && detailLines.length) {
+      var list = document.createElement('ul');
+      list.className = 'error-list';
+      detailLines.forEach(function (line) {
+        var li = document.createElement('li');
+        li.textContent = line;
+        list.appendChild(li);
+      });
+      errorBox.appendChild(list);
+    }
+
+    errorBox.classList.remove('hidden');
+    resultsEl.textContent = '';
+  }
+
+  function buildCard(item) {
+    var logic = window.MPQLogic;
+    var dataUrl = window.MPQQR.renderDataUrl(item.qrText, 8);
+
+    var card = document.createElement('article');
+    card.className = 'qr-card';
+    card.setAttribute('data-takeoff', item.takeoff);
+    card.setAttribute('data-system', item.system);
+
+    var head = document.createElement('div');
+    head.className = 'qr-card-head';
+
+    var badge = document.createElement('span');
+    badge.className = 'qr-system';
+    badge.textContent = item.system;
+    head.appendChild(badge);
+
+    var takeoff = document.createElement('p');
+    takeoff.className = 'qr-takeoff';
+    takeoff.textContent = item.takeoff;
+    head.appendChild(takeoff);
+
+    card.appendChild(head);
+
+    var imgWrap = document.createElement('div');
+    imgWrap.className = 'qr-img-wrap';
+
+    var img = document.createElement('img');
+    img.className = 'qr-img';
+    img.src = dataUrl;
+    img.alt = 'QR Code：' + item.system + ' ' + item.takeoff;
+    img.width = 240;
+    img.height = 240;
+    imgWrap.appendChild(img);
+    card.appendChild(imgWrap);
+
+    var download = document.createElement('a');
+    download.className = 'qr-download';
+    download.href = dataUrl;
+    download.setAttribute('download', logic.sanitizeFilename(item.takeoff) + '.png');
+    download.textContent = '下載 PNG';
+    card.appendChild(download);
+
+    return card;
+  }
+
+  function renderResults(items) {
+    resultsEl.textContent = '';
+    var fragment = document.createDocumentFragment();
+    items.forEach(function (item) {
+      fragment.appendChild(buildCard(item));
+    });
+    resultsEl.appendChild(fragment);
+  }
+
+  function handleGenerate() {
+    var logic = window.MPQLogic;
+    if (!logic) {
+      showError('程式載入失敗，請重新整理頁面');
+      return;
+    }
+
+    var defaults = getDefaults();
+    var machineCode = machineInput.value.trim();
+    if (!machineCode) {
+      showError('請輸入機台碼');
+      return;
+    }
+
+    var pointsText = pointsInput.value;
+    var nonA3 = logic.findNonA3(pointsText);
+    if (nonA3.length > 0) {
+      showError('以下點位不是 A3 開頭，無法產生 QR Code：', nonA3);
+      return;
+    }
+
+    var expanded = logic.expandPoints(pointsText);
+    if (expanded.length === 0) {
+      showError('請輸入至少一個點位');
+      return;
+    }
+
+    if (!window.MPQQR || typeof window.MPQQR.renderDataUrl !== 'function') {
+      showError('QR 元件載入失敗，請重新整理頁面');
+      return;
+    }
+
+    var fc = fcInput.value.trim() || defaults.fc;
+    var si = siInput.value.trim() || defaults.si;
+
+    var items = logic.buildItems({
+      machineCode: machineCode,
+      pointsText: pointsText,
+      fc: fc,
+      si: si,
+    });
+
+    hideError();
+    resultsEl.textContent = '';
+    renderResults(items);
+  }
+
+  function init() {
+    fcInput = document.getElementById('fc-input');
+    siInput = document.getElementById('si-input');
+    machineInput = document.getElementById('machine-code');
+    pointsInput = document.getElementById('points-input');
+    generateBtn = document.getElementById('generate-btn');
+    errorBox = document.getElementById('error-box');
+    resultsEl = document.getElementById('results');
+
+    if (!fcInput || !siInput || !machineInput || !pointsInput || !generateBtn || !errorBox || !resultsEl) {
+      return;
+    }
+
+    var settings = readSettings();
+    fcInput.value = settings.fc;
+    siInput.value = settings.si;
+
+    fcInput.addEventListener('input', saveSettings);
+    siInput.addEventListener('input', saveSettings);
+    generateBtn.addEventListener('click', handleGenerate);
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();
